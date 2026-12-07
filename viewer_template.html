@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quadrotor 3D Uçuş</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sakin bir uçuş-test sahası; mühendis ekranı, gösterişsiz.
+   IDEA: test sahasındaki yer kontrol istasyonu: büyük 3D sahne + telemetri.
+   PICTURE: Python simülasyonundaki drone'un kendisi, 3D, pervaneleri ve thrust okları ile.
+   COLOUR+TYPE: gökyüzü mavisi zemin, koyu mürekkep, tek turuncu vurgu (setpoint); Inter Tight + Inter.
+   LAYOUT: başlık, tam genişlik sahne, altında kontrol şeridi ve telemetri. */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6f8,#0c141b);--ink:light-dark(#0f1b24,#e4ecf1);--mute:light-dark(#5a6b77,#8fa2b0);--line:light-dark(#d6dee4,#22313c);--card:light-dark(#ffffff,#121e27);--acc:#ff7a1a;--blue:light-dark(#1f6fb2,#5fb0f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:balance;margin:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;padding-bottom:14px}
+.top h1{font-size:clamp(26px,3.4vw,38px)}
+.top p{margin:0;color:var(--mute);max-width:62ch}
+</style>
+<header class="band top" style="padding-bottom:14px">
+  <h1>Drone'un uçuşunu izle</h1>
+  <p>quad_sim.py'nin ürettiği uçuş, 3D olarak. Sürükleyerek döndür, tekerlekle yaklaş.</p>
+</header>
+
+<style>
+.stage{position:relative;margin:0 max(4vw,16px);height:clamp(340px,62vh,640px);border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#cfe3f2}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;left:14px;top:12px;pointer-events:none;color:#0f1b24;background:rgba(255,255,255,.78);backdrop-filter:blur(6px);border-radius:10px;padding:8px 12px;font-size:14px;line-height:1.4}
+:root[data-theme=dark] .hud{color:#e4ecf1;background:rgba(12,20,27,.72)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .hud{color:#e4ecf1;background:rgba(12,20,27,.72)}}
+.hud b{font-size:20px;font-family:"Inter Tight",sans-serif}
+.hud .ev{color:var(--acc);font-weight:600}
+.legend{position:absolute;right:12px;bottom:10px;font-size:13px;color:#0f1b24;background:rgba(255,255,255,.75);border-radius:8px;padding:5px 9px;pointer-events:none}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px;vertical-align:-1px}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:#0f1b24;font-weight:600}
+</style>
+<section class="stage" id="stage">
+  <div class="load" id="load">3D sahne yükleniyor…</div>
+  <div class="hud" id="hud"></div>
+  <div class="legend"><i style="background:#e0402f"></i>ön <i style="background:#2b3640"></i>arka <i style="background:#ff7a1a"></i>thrust oku <i style="background:#1f6fb2"></i>iz</div>
+</section>
+
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:14px max(4vw,16px) 0}
+.ctl button,.ctl select,.ctl label.f{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 16px Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.ctl button.main{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:110px;justify-content:center}
+.ctl :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.ctl input[type=file]{display:none}
+.scrub{position:relative;flex:1 1 320px;height:44px}
+.scrub input{position:absolute;inset:0;width:100%;margin:0;accent-color:var(--acc);height:44px}
+.marks{position:absolute;left:8px;right:8px;top:-2px;height:10px;pointer-events:none}
+.marks span{position:absolute;width:2px;height:10px;background:var(--acc);border-radius:1px}
+</style>
+<div class="ctl">
+  <button class="main" id="play">❚❚ Durdur</button>
+  <div class="scrub"><div class="marks" id="marks"></div><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Zaman"></div>
+  <span class="num" id="tlab">0.00 s</span>
+  <select id="speed" aria-label="Hız"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+  <button id="follow" aria-pressed="true">Takip: açık</button>
+  <label class="f">Kendi uçuşunu yükle<input type="file" id="file" accept=".json,application/json"></label>
+</div>
+
+<style>
+.tele{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h2{font-size:18px;margin-bottom:10px}
+.row{display:grid;grid-template-columns:4.5em minmax(0,1fr) 9em;gap:10px;align-items:center;padding:5px 0;font-size:15px}
+.row .k{color:var(--mute)}
+.bar{position:relative;height:10px;background:color-mix(in srgb,var(--line) 70%,transparent);border-radius:5px}
+.bar .v{position:absolute;top:0;bottom:0;background:var(--blue);border-radius:5px}
+.bar .sp{position:absolute;top:-4px;width:3px;height:18px;background:var(--acc);border-radius:2px;margin-left:-1px}
+.bar .z{position:absolute;left:50%;top:-2px;width:1px;height:14px;background:var(--mute)}
+.row .num{text-align:right}
+.note{color:var(--mute);font-size:14px;margin:10px 0 0}
+</style>
+<section class="band tele">
+  <div class="card"><h2>Açılar <span style="font-weight:500;color:var(--mute);font-size:14px">(mavi = gerçek, turuncu = setpoint)</span></h2><div id="att"></div></div>
+  <div class="card"><h2>Motor kuvvetleri</h2><div id="mot"></div><p class="note">Yaw dönüşünde (7. s) motorların 0 ve maksimuma dayandığını gör: yaw torku zayıf olduğu için kontrolcü doyuma giriyor.</p></div>
+</section>
+
+<style>
+.ex{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px 40px;padding-top:0}
+.ex h2{font-size:22px;margin-bottom:6px}
+.ex p,.ex li{max-width:66ch}
+.ex code{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:14px}
+</style>
+<section class="band ex">
+  <div><h2>Ne izliyorsun</h2>
+  <p>Gördüğün şey bir animasyon değil, simülasyonun kendisi. Her kare, Python'daki 1 kHz fizik döngüsünün 50 Hz'e seyreltilmiş bir anı. Senaryo şöyle ilerliyor: 1 m'ye kalkış, 15° roll, −10° pitch, 45° yaw. 9. saniyede de bir darbe geliyor.</p>
+  <p>Drone eğildiği yöne kayıp gidiyor, çünkü henüz position kontrol yok. Bunu 2. adımda ekleyeceğiz.</p></div>
+  <div><h2>Kendi uçuşunu izlemek</h2>
+  <ol><li><code>quad_sim.py</code> içinde kazançları ya da senaryoyu değiştir.</li>
+  <li><code>python quad_sim.py</code> çalıştır; yanında <code>quad_log.json</code> oluşur.</li>
+  <li>Yukarıdaki “Kendi uçuşunu yükle” düğmesiyle o dosyayı seç.</li></ol></div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const DEFAULT = /*DATA*/null;
+const EVENTS = [[0.5,"Kalkış → 1 m"],[3,"Roll 15°"],[4,"Roll 0°"],[5,"Pitch −10°"],[6,"Pitch 0°"],[7,"Yaw 45°"],[9,"Darbe (roll torku)"]];
+
+const stage = document.getElementById('stage'), hud = document.getElementById('hud');
+const $ = id => document.getElementById(id);
+let D, rows, dtD, fMax, events, tPlay = 0, playing = true, speed = 1, follow = true;
+
+// --- sahne
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stage.prepend(renderer.domElement);
+$('load').remove();
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.02, 400);
+camera.position.set(-1.5, 0.9, 1.7);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.05, 0); controls.enableDamping = true;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a88, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(5, 10, 4); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({color:0xdfe6dc}));
+ground.rotation.x = -Math.PI/2; scene.add(ground);
+const grid = new THREE.GridHelper(200, 200, 0x9aa7a0, 0xc3cdc6); grid.position.y = 0.002; scene.add(grid);
+const pad = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.42, 48), new THREE.MeshBasicMaterial({color:0xff7a1a}));
+pad.rotation.x = -Math.PI/2; pad.position.y = 0.004; scene.add(pad);
+
+function applyTheme(){
+  const t = document.documentElement.dataset.theme;
+  const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  const sky = dark ? 0x0f1a24 : 0xcfe3f2;
+  scene.background = new THREE.Color(sky); scene.fog = new THREE.Fog(sky, 25, 90);
+  ground.material.color.set(dark ? 0x17232c : 0xdfe6dc);
+  grid.material.color && grid.material.color.set(dark ? 0x2c3c48 : 0xb7c2bb);
+  stage.style.background = '#' + sky.toString(16).padStart(6, '0');
+}
+applyTheme();
+const themeObs = new MutationObserver(applyTheme);
+themeObs.observe(document.documentElement, {attributes:true, attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+// --- drone modeli (sim gövde ekseni: x ileri, y sol, z yukarı  ->  three: X=x, Y=z, Z=-y)
+const drone = new THREE.Group(); scene.add(drone);
+const dark = new THREE.MeshStandardMaterial({color:0x2b3640, roughness:.6});
+const red = new THREE.MeshStandardMaterial({color:0xe0402f, roughness:.5});
+const L = 0.225, d = L/Math.SQRT2;
+drone.add(new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.045, 0.09), dark));
+[[-Math.PI/4],[Math.PI/4]].forEach(([r]) => { const a = new THREE.Mesh(new THREE.BoxGeometry(2*L, 0.018, 0.022), dark); a.rotation.y = r; drone.add(a); });
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.07, 16), red); nose.rotation.z = -Math.PI/2; nose.position.set(0.1, 0, 0); drone.add(nose);
+// motorlar: [x, y, dönüş yönü, ön mü]  (PX4 X dizilimi: M1 ön-sağ, M2 arka-sol, M3 ön-sol, M4 arka-sağ)
+const MOT = [[d,-d,1,true],[-d,d,1,false],[d,d,-1,true],[-d,-d,-1,false]];
+const props = [], arrows = [];
+MOT.forEach(([x, y, dir, front]) => {
+  const g = new THREE.Group(); g.position.set(x, 0.02, -y); drone.add(g);
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.03, 16), dark));
+  const p = new THREE.Group(); p.position.y = 0.022; g.add(p);
+  const bm = new THREE.MeshStandardMaterial({color: front ? 0xe0402f : 0x2b3640, transparent:true, opacity:.9});
+  const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.004, 0.018), bm); p.add(b1);
+  const b2 = b1.clone(); b2.rotation.y = Math.PI/2; p.add(b2);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.1, 32), new THREE.MeshBasicMaterial({color: front ? 0xe0402f : 0x2b3640, transparent:true, opacity:0, side:THREE.DoubleSide}));
+  disc.rotation.x = -Math.PI/2; p.add(disc);
+  props.push({p, dir, disc, bm});
+  const ar = new THREE.ArrowHelper(new THREE.Vector3(0,1,0), new THREE.Vector3(0,0.03,0), 0.1, 0xff7a1a, 0.04, 0.025);
+  g.add(ar); arrows.push(ar);
+});
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.26, 32), new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:.22}));
+shadow.rotation.x = -Math.PI/2; shadow.position.y = 0.003; scene.add(shadow);
+
+let trail, trailPos;
+function buildTrail(){
+  if (trail) scene.remove(trail);
+  trailPos = new Float32Array(rows.length * 3);
+  rows.forEach((r, i) => { trailPos[3*i] = r[1]; trailPos[3*i+1] = r[3]; trailPos[3*i+2] = -r[2]; });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+  trail = new THREE.Line(g, new THREE.LineBasicMaterial({color:0x1f6fb2})); scene.add(trail);
+}
+
+// --- veri
+function load(data, evs){
+  if (!data || !Array.isArray(data.rows) || data.rows.length < 2 || data.rows[0].length < 18) throw new Error('Beklenen biçim: quad_sim.py export_json çıktısı');
+  D = data; rows = data.rows; dtD = rows[1][0] - rows[0][0]; fMax = +data.f_max || 6;
+  events = evs || autoEvents();
+  tPlay = 0; buildTrail(); drawMarks();
+  $('scrub').max = String(rows.length - 1);
+}
+function autoEvents(){
+  const ev = [], nm = ['Roll','Pitch','Yaw'];
+  for (let i = 1; i < rows.length; i++) for (let k = 0; k < 3; k++)
+    if (Math.abs(rows[i][15+k] - rows[i-1][15+k]) > 0.5) ev.push([rows[i][0], `${nm[k]} ${rows[i][15+k].toFixed(0)}°`]);
+  return ev;
+}
+function drawMarks(){
+  const T = rows[rows.length-1][0];
+  $('marks').innerHTML = events.map(e => `<span style="left:${(e[0]/T*100).toFixed(2)}%"></span>`).join('');
+}
+
+// --- telemetri paneli
+const NAMES = ['Roll','Pitch','Yaw'], RANGE = [30, 30, 60];
+$('att').innerHTML = NAMES.map((n, i) => `<div class="row"><span class="k">${n}</span><div class="bar"><span class="z"></span><span class="v" id="av${i}"></span><span class="sp" id="as${i}"></span></div><span class="num" id="an${i}"></span></div>`).join('');
+$('mot').innerHTML = [1,2,3,4].map(i => `<div class="row"><span class="k">M${i} ${i===1||i===3?'ön':'arka'}</span><div class="bar"><span class="v" id="mv${i}" style="left:0"></span></div><span class="num" id="mn${i}"></span></div>`).join('');
+
+function frameAt(t){
+  const x = Math.min(Math.max(t / dtD, 0), rows.length - 1.0001);
+  const i = Math.floor(x), a = x - i, r0 = rows[i], r1 = rows[i+1];
+  return {i, r: r0.map((v, k) => v + (r1[k] - v) * a), q0: r0, q1: r1, a};
+}
+
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), tmp = new THREE.Vector3();
+let lastWall = performance.now();
+function tick(now){
+  const dtw = Math.min((now - lastWall) / 1000, 0.1); lastWall = now;
+  const T = rows[rows.length-1][0];
+  if (playing){ tPlay += dtw * speed; if (tPlay > T) tPlay = 0; }
+  const {i, r, q0, q1, a} = frameAt(tPlay);
+
+  const prev = drone.position.clone();
+  drone.position.set(r[1], r[3], -r[2]);
+  qa.set(q0[5], q0[7], -q0[6], q0[4]); qb.set(q1[5], q1[7], -q1[6], q1[4]);
+  drone.quaternion.copy(qa).slerp(qb, a);
+  shadow.position.set(r[1], 0.003, -r[2]);
+  const s = 1 + r[3] * 0.25; shadow.scale.set(s, s, s); shadow.material.opacity = 0.22 / s;
+  trail.geometry.setDrawRange(0, i + 1);
+
+  props.forEach((P, k) => {
+    const f = r[8+k], u = Math.min(f / fMax, 1);
+    P.p.rotation.y += P.dir * dtw * speed * (8 + 90 * u);
+    P.disc.material.opacity = 0.08 + 0.3 * u; P.bm.opacity = 0.9 - 0.6 * u;
+    arrows[k].setLength(0.02 + 0.35 * u, 0.04, 0.025);
+  });
+
+  if (follow){ tmp.subVectors(drone.position, prev); camera.position.add(tmp); controls.target.add(tmp); }
+  controls.update();
+  renderer.render(scene, camera);
+
+  // HUD + panel
+  let ev = ''; for (const e of events) if (tPlay >= e[0] && tPlay < e[0] + 1.2) ev = e[1];
+  hud.innerHTML = `<span class="num"><b>${tPlay.toFixed(2)} s</b></span><br><span class="num">İrtifa ${r[3].toFixed(2)} m · kayma ${Math.hypot(r[1], r[2]).toFixed(1)} m</span>${ev ? `<br><span class="ev">${ev}</span>` : ''}`;
+  for (let k = 0; k < 3; k++){
+    const v = r[12+k], sp = r[15+k], R = RANGE[k], pc = x => 50 + Math.max(-50, Math.min(50, x / R * 50));
+    const vb = $('av'+k); vb.style.left = Math.min(50, pc(v)) + '%'; vb.style.width = Math.abs(pc(v) - 50) + '%';
+    $('as'+k).style.left = pc(sp) + '%';
+    $('an'+k).textContent = `${v.toFixed(1)}° / ${sp.toFixed(0)}°`;
+  }
+  for (let k = 1; k <= 4; k++){ const f = r[7+k]; $('mv'+k).style.width = Math.min(100, f / fMax * 100) + '%'; $('mn'+k).textContent = f.toFixed(2) + ' N'; }
+  if (!scrubbing) $('scrub').value = String(i);
+  $('tlab').textContent = tPlay.toFixed(2) + ' s';
+  requestAnimationFrame(tick);
+}
+
+function resize(){ const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+const ro = new ResizeObserver(resize); ro.observe(stage);
+
+// --- kontroller
+let scrubbing = false;
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '❚❚ Durdur' : '▶ Oynat'; };
+$('scrub').addEventListener('input', e => { scrubbing = true; tPlay = +e.target.value * dtD; });
+$('scrub').addEventListener('change', () => { scrubbing = false; });
+$('speed').onchange = e => { speed = +e.target.value; };
+$('follow').onclick = () => { follow = !follow; $('follow').textContent = 'Takip: ' + (follow ? 'açık' : 'kapalı'); $('follow').setAttribute('aria-pressed', String(follow)); };
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { load(JSON.parse(await f.text())); camera.position.set(-1.5, 0.9, 1.7); controls.target.set(0, 0.05, 0); drone.position.set(0, 0, 0); hud.textContent = ''; }
+  catch (err) { hud.textContent = 'Dosya okunamadı: ' + err.message; }
+};
+addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body){ e.preventDefault(); $('play').click(); } });
+
+load(DEFAULT, EVENTS);
+resize();
+requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

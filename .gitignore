@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Generated simulation outputs
+/out/
+quad_sim.png
+quad_log.json
+viewer.html
+
+# Local assistant instructions (not part of the project)
+CLAUDE.md
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
