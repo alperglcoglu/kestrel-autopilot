@@ -14,9 +14,6 @@ quad_sim.png
 quad_log.json
 viewer.html
 
-# Local assistant instructions (not part of the project)
-CLAUDE.md
-
 # Editors / OS
 .vscode/
 .idea/

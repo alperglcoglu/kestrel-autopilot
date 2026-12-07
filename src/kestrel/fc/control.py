@@ -1,0 +1,85 @@
+"""Cascaded controllers: altitude -> attitude -> rate.
+
+    altitude PID (250 Hz) -> total thrust
+    attitude P   (250 Hz) -> body rate setpoint
+    rate PID    (1000 Hz) -> body torque
+"""
+
+import numpy as np
+
+from kestrel.fc.interfaces import FCConfig
+from kestrel.rotations import q_conj, q_mul
+
+
+class PID:
+    """Vector PID with derivative on measurement and integrator clamping (anti-windup).
+
+    Derivative on measurement avoids the "derivative kick" when the setpoint jumps.
+    """
+
+    def __init__(self, n, kp, ki, kd, i_lim):
+        self.kp = np.broadcast_to(np.asarray(kp, dtype=float), (n,)).copy()
+        self.ki = np.broadcast_to(np.asarray(ki, dtype=float), (n,)).copy()
+        self.kd = np.broadcast_to(np.asarray(kd, dtype=float), (n,)).copy()
+        self.i_lim = i_lim
+        self.integ = np.zeros(n)
+        self.prev_meas = np.zeros(n)
+        self.initialized = False
+
+    def update(self, dt, sp, meas):
+        err = sp - meas
+        if not self.initialized:              # first call: no derivative yet
+            self.prev_meas[:] = meas
+            self.initialized = True
+        self.integ = np.clip(self.integ + err * dt, -self.i_lim, self.i_lim)
+        d_meas = (meas - self.prev_meas) / dt
+        self.prev_meas[:] = meas
+        return self.kp * err + self.ki * self.integ - self.kd * d_meas
+
+
+class RateController:
+    """Body-rate loop. The PID output is an angular acceleration, turned into torque by I."""
+
+    def __init__(self, cfg: FCConfig):
+        self.inertia = cfg.inertia
+        self.pid = PID(3, kp=[18, 18, 8], ki=[8, 8, 2], kd=[0.25, 0.25, 0.0], i_lim=0.5)
+
+    def update(self, dt, rate_sp, rate):
+        ang_acc = self.pid.update(dt, rate_sp, rate)
+        return self.inertia @ ang_acc
+
+
+class AttitudeController:
+    """P control on the quaternion error -> body rate setpoint."""
+
+    def __init__(self):
+        self.kp = np.array([6.5, 6.5, 2.8])
+        self.rate_lim = np.radians([220, 220, 120])
+
+    def update(self, dt, q_sp, q):
+        q_err = q_mul(q_conj(q), q_sp)       # error expressed in the body frame
+        if q_err[0] < 0:                     # take the short way round
+            q_err = -q_err
+        # For small angles the vector part of q_err is half the rotation angle.
+        rate_sp = 2 * self.kp * q_err[1:]
+        return np.clip(rate_sp, -self.rate_lim, self.rate_lim)
+
+
+class AltitudeController:
+    """Altitude PID -> total thrust, with tilt compensation."""
+
+    def __init__(self, cfg: FCConfig):
+        self.mass = cfg.mass
+        self.g = cfg.gravity
+        self.pid = PID(1, kp=4.0, ki=1.0, kd=3.0, i_lim=2.0)
+        self._sp = np.zeros(1)
+        self._meas = np.zeros(1)
+
+    def update(self, dt, z_sp, z, q):
+        self._sp[0] = z_sp
+        self._meas[0] = z
+        acc_cmd = self.pid.update(dt, self._sp, self._meas)[0]
+        # R[2,2] of the attitude: the vertical share of body-z thrust. Floored at 0.5.
+        w, x, y, zq = q
+        tilt = max(1 - 2 * (x * x + y * y), 0.5)
+        return self.mass * (self.g + acc_cmd) / tilt

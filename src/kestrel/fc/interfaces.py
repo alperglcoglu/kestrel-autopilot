@@ -1,0 +1,66 @@
+"""Data crossing the flight-controller boundary.
+
+    sim  --SensorData-->  FC  --MotorCommand-->  sim
+                          ^
+                       Setpoint (from the pilot / mission / scenario)
+
+On real hardware SensorData is filled by drivers and MotorCommand goes to the ESCs.
+In HIL it travels over UART. Everything is SI; angles are radians.
+"""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+
+def _vec(n):
+    return field(default_factory=lambda: np.zeros(n))
+
+
+@dataclass
+class FCConfig:
+    """What the FC believes about its vehicle (identified or tuned values).
+
+    Kept separate from the simulator's true parameters on purpose: later we will
+    make them differ (parameter uncertainty, roadmap step 7).
+    """
+
+    mass: float = 1.0                       # kg
+    inertia: np.ndarray = field(default_factory=lambda: np.diag([0.0110, 0.0110, 0.0210]))
+    arm_length: float = 0.225               # m
+    yaw_moment_coeff: float = 0.016         # m
+    f_max: float = 6.0                      # N per motor
+    gravity: float = 9.81                   # m/s^2
+
+
+@dataclass
+class SensorData:
+    t: float = 0.0                          # timestamp (s)
+    gyro: np.ndarray = _vec(3)              # body angular rate (rad/s)
+    accel: np.ndarray = _vec(3)             # body specific force (m/s^2)
+    mag: np.ndarray = _vec(3)               # body magnetic field (gauss)
+    baro_alt: float = 0.0                   # altitude above ground (m)
+    gps_pos: np.ndarray = _vec(3)           # world position (m)
+    gps_vel: np.ndarray = _vec(3)           # world velocity (m/s)
+    # Attitude quaternion [w, x, y, z] from an external AHRS. It stands in for
+    # attitude estimation until roadmap step 6 adds our own estimators.
+    ahrs_q: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
+
+
+@dataclass
+class Setpoint:
+    altitude: float = 0.0                   # m
+    attitude: np.ndarray = _vec(3)          # [roll, pitch, yaw] (rad)
+
+
+@dataclass
+class MotorCommand:
+    """Thrust per motor in newtons, ordered M1..M4, already limited to [0, f_max].
+
+    Newtons rather than a normalised 0..1 throttle: the controllers and the mixer
+    think in forces, and the mapping thrust -> PWM/duty depends on the motor and
+    battery, so it belongs to the output driver (on the MCU) or to the simulated
+    motor, not to the control law.
+    """
+
+    thrust: np.ndarray = _vec(4)
