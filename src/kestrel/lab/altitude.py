@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from kestrel.lab.common import Check, format_grade  # noqa: F401  (re-exported)
+from kestrel.lab.common import describe as _describe
 from kestrel.sim.params import VehicleParams
 from kestrel.tools.metrics import step_response
 
@@ -28,6 +30,12 @@ DURATION = 20.0
 STEPS = ((1.0, 1.0), (6.0, 2.0), (11.0, 1.0))      # (time, target altitude)
 PAYLOAD_T, PAYLOAD_KG = 14.0, 0.3
 ALT_NOISE, VEL_NOISE = 0.03, 0.05                  # 1-sigma with --noise (m, m/s)
+
+
+def known() -> dict:
+    """What the flight controller knows about the vehicle."""
+    v = VehicleParams()
+    return dict(mass=v.mass, g=G, max_thrust=4 * v.f_max)
 
 
 def target_at(t: float) -> float:
@@ -96,14 +104,6 @@ def run(controller, noise: bool = False, seed: int = 1) -> dict:
 
 # --- grading
 
-@dataclass
-class Check:
-    name: str
-    passed: bool
-    value: str
-    hint: str
-
-
 def grade(log: dict) -> list[Check]:
     t, z = log["t"], log["z"]
     checks = []
@@ -144,26 +144,11 @@ def grade(log: dict) -> list[Check]:
     return checks
 
 
-def format_grade(checks: list[Check]) -> str:
-    lines = []
-    for c in checks:
-        mark = "PASS" if c.passed else "FAIL"
-        lines.append(f"  [{mark}] {c.name:<45} {c.value}")
-        if not c.passed:
-            lines.append(f"         hint: {c.hint}")
-    n = sum(c.passed for c in checks)
-    lines.append(f"\n  {n} / {len(checks)} checks passed")
-    return "\n".join(lines)
-
-
 KNOWN_FIELDS = ("mass", "g", "max_thrust")
 
 
 def describe(controller) -> str:
-    """The controller's own numeric settings, e.g. "kp=20, kd=5" (call before flying)."""
-    items = [f"{k}={v:g}" for k, v in vars(controller).items()
-             if k not in KNOWN_FIELDS and isinstance(v, (int, float)) and not isinstance(v, bool)]
-    return ", ".join(items) or "no settings"
+    return _describe(controller, KNOWN_FIELDS)
 
 
 def plot(logs: dict[str, dict], fname, labels: dict[str, str] | None = None,

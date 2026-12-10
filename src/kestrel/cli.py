@@ -7,7 +7,7 @@
     kestrel tune --scenario basic_steps       (interactive sliders, needs a desktop)
     kestrel live [--port 8765] [--no-browser] (fly in real time from the browser)
     kestrel estimators --scenario hover_hold  (every estimator with realistic sensors)
-    kestrel lab altitude [--fc mine|ref|both] [--noise]   (grade your own controller)
+    kestrel lab altitude|stand [--fc mine|ref|both] [--noise]   (grade your own controller)
 
 --set applies from the start of the flight, --at at time T (seconds) in flight.
 """
@@ -153,34 +153,42 @@ def cmd_live(args):
                   args.no_browser, "live")
 
 
+LABS = {
+    # name: (lab module, student module, student class, reference class)
+    "altitude": ("kestrel.lab.altitude", "kestrel.student.altitude", "AltitudeController",
+                 "RefAltitudeController"),
+    "stand": ("kestrel.lab.stand", "kestrel.student.stand", "StandController",
+              "RefStandController"),
+}
+
+
 def cmd_lab(args):
     import importlib
 
-    from kestrel.lab import altitude
-    from kestrel.lab.reference import RefAltitudeController
-    from kestrel.sim.params import VehicleParams
+    from kestrel.lab import reference
 
-    v = VehicleParams()
-    known = dict(mass=v.mass, g=altitude.G, max_thrust=4 * v.f_max)
+    lab_mod, student_mod, student_cls, ref_cls = LABS[args.name]
+    lab = importlib.import_module(lab_mod)
+    known = lab.known()
 
     def mine():
         # reload, so an edited file is picked up without restarting anything
-        mod = importlib.reload(importlib.import_module("kestrel.student.altitude"))
-        return mod.AltitudeController(**known)
+        mod = importlib.reload(importlib.import_module(student_mod))
+        return getattr(mod, student_cls)(**known)
 
-    makers = {"mine": mine, "ref": lambda: RefAltitudeController(**known)}
+    makers = {"mine": mine, "ref": lambda: getattr(reference, ref_cls)(**known)}
     names = ["mine", "ref"] if args.fc == "both" else [args.fc]
     logs, labels = {}, {}
     for name in names:
         controller = makers[name]()
-        settings = altitude.describe(controller)
-        logs[name] = altitude.run(controller, noise=args.noise)
-        checks = altitude.grade(logs[name])
+        settings = lab.describe(controller)
+        logs[name] = lab.run(controller, noise=args.noise)
+        checks = lab.grade(logs[name])
         score = f"{sum(c.passed for c in checks)}/{len(checks)}"
         who = "yours" if name == "mine" else "reference"
         labels[name] = f"{who}: {settings}  ({score} checks)"
         print(f"\n{who} ({settings}){' with noisy measurements' if args.noise else ''}:")
-        print(altitude.format_grade(checks))
+        print(lab.format_grade(checks))
 
     # Always the same folder, wherever the command is run from.
     out = Path(args.out) if args.out else _project_root() / "out" / "lab"
@@ -189,11 +197,11 @@ def cmd_lab(args):
     now = time.localtime()
     subtitle = time.strftime("%Y-%m-%d %H:%M:%S", now) + ("   noisy measurements"
                                                           if args.noise else "")
-    latest = out / "altitude.png"
-    copy = history / time.strftime("altitude_%Y%m%d-%H%M%S.png", now)
-    altitude.plot(logs, latest, labels, subtitle)
+    latest = out / f"{args.name}.png"
+    copy = history / time.strftime(f"{args.name}_%Y%m%d-%H%M%S.png", now)
+    lab.plot(logs, latest, labels, subtitle)
     shutil.copyfile(latest, copy)
-    for old in sorted(history.glob("altitude_*.png"))[:-30]:      # keep the last 30
+    for old in sorted(history.glob(f"{args.name}_*.png"))[:-30]:      # keep the last 30
         old.unlink()
     print(f"\nplot:   {latest.resolve()}\ncopy:   {copy.resolve()}")
     return 0
@@ -252,7 +260,7 @@ def main(argv=None):
 
     p_lab = sub.add_parser("lab", help="training labs: write your own controller in "
                                        "src/kestrel/student/ and grade it")
-    p_lab.add_argument("name", choices=["altitude"], help="which lab")
+    p_lab.add_argument("name", choices=sorted(LABS), help="which lab")
     p_lab.add_argument("--fc", choices=["mine", "ref", "both"], default="mine",
                        help="whose controller flies: yours (default), the reference, or both")
     p_lab.add_argument("--noise", action="store_true", help="noisy altitude and velocity")

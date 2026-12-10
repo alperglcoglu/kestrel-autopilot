@@ -63,3 +63,50 @@ def test_bad_output_is_reported():
     with pytest.raises(ValueError, match="update"):
         A.run(Constant(float("nan")))
     assert np.isfinite(A.run(Constant(1e9))["z"]).all()   # clamped to the motors' limit
+
+
+# --- lab 2: the test stand
+
+def test_stand_physics_signs_and_balance():
+    from kestrel.lab import stand as S
+    w = S.StandWorld()
+    for _ in range(2000):
+        w.step(S.DT_PHYS, 5.0, 5.0)                   # equal sides: no torque
+    assert w.phi == 0.0
+    w = S.StandWorld()
+    for _ in range(400):
+        w.step(S.DT_PHYS, 5.5, 4.5)                   # left stronger: left side up
+    assert w.phi > 0 and w.p > 0
+
+
+def test_stand_reference_passes_every_check_with_and_without_noise():
+    from kestrel.lab import stand as S
+    from kestrel.lab.reference import RefStandController
+    for noise in (False, True):
+        checks = S.grade(S.run(RefStandController(**S.known()), noise=noise))
+        assert all(c.passed for c in checks), S.format_grade(checks)
+
+
+def test_stand_template_runs_and_fails():
+    from kestrel.lab import stand as S
+    from kestrel.student.stand import StandController
+    checks = S.grade(S.run(StandController(**S.known())))
+    assert sum(c.passed for c in checks) <= 1         # at most "total thrust stays at hover"
+
+
+def test_stand_total_thrust_rule_catches_a_lopsided_mixer():
+    from kestrel.lab import stand as S
+
+    class OneSided:                                   # only ever pushes one side
+        def update(self, dt, target, angle, rate):
+            tau = 0.011 * (400 * (target - angle) - 40 * rate)
+            d = tau / (2 * 0.159)
+            return max(d, 0.0), max(-d, 0.0)
+    checks = {c.name: c.passed for c in S.grade(S.run(OneSided()))}
+    assert not checks["total thrust stays at hover (mean error < 0.5 N)"]
+
+
+def test_stand_bad_output_is_reported():
+    from kestrel.lab import stand as S
+    with pytest.raises(ValueError, match="two numbers"):
+        S.run(Constant(3.0))

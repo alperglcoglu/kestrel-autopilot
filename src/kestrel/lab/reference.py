@@ -33,3 +33,36 @@ class RefAltitudeController:
         self.integral = _clip(self.integral + ev * dt, -self.i_max, self.i_max)
         thrust = self.mass * (self.g + self.kv * ev + self.ki * self.integral)
         return _clip(thrust, 0.0, self.max_thrust)
+
+
+class RefStandController:
+    """Cascade on the roll axis, then a mixer.
+
+        rate_target = ka * (target - angle), limited to +-rate_max
+        torque      = inertia * (kr * (rate_target - rate) + ki * integral(rate_target - rate))
+        left, right = hover / 2 +- torque / (2 * arm)
+
+    The same structure as the altitude lab, one level down: angle -> rate -> torque.
+    The mixer shares the torque between the two sides, so their sum stays at the
+    hover thrust.
+    """
+
+    def __init__(self, inertia: float, arm: float, max_side_thrust: float, hover_thrust: float):
+        self.inertia, self.arm = inertia, arm
+        self.max_side_thrust, self.hover_thrust = max_side_thrust, hover_thrust
+        self.ka = 10.0                 # 1/s:   angle error -> rate target
+        self.rate_max = 8.0            # rad/s: ~460 deg/s
+        self.kr = 60.0                 # 1/s:   rate error -> angular acceleration
+        self.ki = 400.0                # 1/s^2: integral of the rate error
+        self.i_max = 0.05              # rad:   integral limit (~200 rad/s^2 of correction)
+        self.integral = 0.0
+
+    def update(self, dt: float, target: float, angle: float, rate: float):
+        rate_target = _clip(self.ka * (target - angle), -self.rate_max, self.rate_max)
+        er = rate_target - rate
+        self.integral = _clip(self.integral + er * dt, -self.i_max, self.i_max)
+        torque = self.inertia * (self.kr * er + self.ki * self.integral)
+        diff = torque / (2 * self.arm)                 # each side's share of the torque
+        base = self.hover_thrust / 2
+        return (_clip(base + diff, 0.0, self.max_side_thrust),
+                _clip(base - diff, 0.0, self.max_side_thrust))

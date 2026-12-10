@@ -197,6 +197,7 @@ Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
 - [x] Optional: the studio, every parameter and experiment in the browser (`uv run kestrel`)
 - [ ] Labs: write your own controller in simplified worlds ([docs/09-labs.md](docs/09-labs.md))
   - [x] Lab 1 world, grader and reference: altitude only (`uv run kestrel lab altitude`)
+  - [x] Lab 2 world, grader and reference: single-axis test stand (`uv run kestrel lab stand`)
 
 **Phase 2: upper layers**
 
