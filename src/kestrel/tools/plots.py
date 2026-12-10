@@ -15,10 +15,12 @@ def plot_overview(log, fname, title="Quadrotor: altitude + attitude + rate contr
     fig = Figure(figsize=(10, 11))
     ax = fig.subplots(4, 1, sharex=True)
 
-    ax[0].plot(t, log["pos"][:, 2], label="z")
-    ax[0].plot(t, log["pos"][:, 0], label="x (drift)")
-    ax[0].plot(t, log["pos"][:, 1], label="y (drift)")
-    ax[0].set_ylabel("Position (m)")
+    pos_mode = not np.all(np.isnan(log["pos_sp"][:, 0]))
+    for i, (name, c) in enumerate((("x", "C1"), ("y", "C2"), ("z", "C0"))):
+        label = name if pos_mode or name == "z" else f"{name} (drift)"
+        ax[0].plot(t, log["pos"][:, i], c, label=label)
+        ax[0].plot(t, log["pos_sp"][:, i], c + "--", alpha=0.6)
+    ax[0].set_ylabel("Position (m)  [dashed = setpoint]")
     ax[0].legend(loc="upper left")
 
     names = ["roll", "pitch", "yaw"]

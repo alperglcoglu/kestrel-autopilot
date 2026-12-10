@@ -9,6 +9,7 @@ In HIL it travels over UART. Everything is SI; angles are radians.
 """
 
 from dataclasses import dataclass, field
+from enum import IntEnum
 
 import numpy as np
 
@@ -47,10 +48,26 @@ class SensorData:
     ahrs_q: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
 
 
+class Mode(IntEnum):
+    ATTITUDE = 0    # pilot-like: roll, pitch, yaw angles + altitude
+    POSITION = 1    # x, y, z position + yaw
+
+
 @dataclass
 class Setpoint:
-    altitude: float = 0.0                   # m
+    """What the vehicle should do.
+
+    ATTITUDE mode uses attitude (roll, pitch, yaw) and position[2] as the altitude.
+    POSITION mode uses position (x, y, z) and attitude[2] as the yaw.
+    """
+
+    mode: int = Mode.ATTITUDE
+    position: np.ndarray = _vec(3)          # world (m)
     attitude: np.ndarray = _vec(3)          # [roll, pitch, yaw] (rad)
+
+    @property
+    def altitude(self) -> float:
+        return float(self.position[2])
 
 
 @dataclass

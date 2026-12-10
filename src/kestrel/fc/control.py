@@ -1,15 +1,19 @@
-"""Cascaded controllers: altitude -> attitude -> rate.
+"""Cascaded controllers.
 
+ATTITUDE mode:
     altitude PID (250 Hz) -> total thrust
     attitude P   (250 Hz) -> body rate setpoint
     rate PID    (1000 Hz) -> body torque
+
+POSITION mode replaces the altitude loop and the angle setpoints with:
+    position P -> velocity PID (250 Hz) -> acceleration -> attitude setpoint + total thrust
 """
 
 import numpy as np
 
-from kestrel.fc.gains import AltitudeGains, AttitudeGains, RateGains
+from kestrel.fc.gains import AltitudeGains, AttitudeGains, PositionGains, RateGains
 from kestrel.fc.interfaces import FCConfig
-from kestrel.rotations import q_conj, q_mul
+from kestrel.rotations import attitude_from_thrust, q_conj, q_mul, q_to_R
 
 
 class PID:
@@ -104,3 +108,65 @@ class AltitudeController:
         w, x, y, zq = q
         tilt = max(1 - 2 * (x * x + y * y), 0.5)
         return self.mass * (self.g + acc_cmd) / tilt
+
+
+class PositionController:
+    """Position P -> velocity PID -> desired acceleration -> attitude + thrust.
+
+    The acceleration we want is produced by tilting the thrust vector:
+        F = m (a_sp + g z)          desired force, world frame
+        body z axis  <- F / |F|     (together with the yaw setpoint -> attitude setpoint)
+        thrust T     =  F . b3      projection on the current body z axis
+    Yaw is independent: it only rotates the vehicle about the thrust direction.
+    """
+
+    def __init__(self, cfg: FCConfig, gains: PositionGains):
+        self.mass = cfg.mass
+        self.g = cfg.gravity
+        self.pos_kp = np.zeros(3)
+        self.vel_pid = PID(3, 0, 0, 0, 0)
+        self.set_gains(gains)
+        # outputs / internal setpoints, kept as fields for logging
+        self.vel_sp = np.zeros(3)
+        self.acc_sp = np.zeros(3)
+        self.q_sp = np.array([1.0, 0.0, 0.0, 0.0])
+        self.thrust = 0.0
+
+    def set_gains(self, gains: PositionGains):
+        self.pos_kp[:] = gains.pos_kp
+        self.vel_pid.set_gains(gains.vel_kp, gains.vel_ki, gains.vel_kd, gains.vel_i_limit)
+        self.max_vel_xy = gains.max_vel_xy
+        self.max_vel_up = gains.max_vel_up
+        self.max_vel_down = gains.max_vel_down
+        self.tan_max_tilt = np.tan(np.radians(gains.max_tilt_deg))
+
+    def set_mass(self, mass: float):
+        self.mass = mass
+
+    def update(self, dt, pos_sp, yaw_sp, pos, vel, q):
+        # 1) position error -> velocity setpoint, with speed limits
+        v = self.pos_kp * (pos_sp - pos)
+        speed_xy = np.hypot(v[0], v[1])
+        if speed_xy > self.max_vel_xy:
+            v[:2] *= self.max_vel_xy / speed_xy
+        v[2] = min(max(v[2], -self.max_vel_down), self.max_vel_up)
+        self.vel_sp[:] = v
+
+        # 2) velocity error -> acceleration setpoint
+        a = self.vel_pid.update(dt, self.vel_sp, vel)
+
+        # 3) limits: keep some thrust (no free fall), and bound the tilt
+        a[2] = max(a[2], -0.7 * self.g)
+        a_xy_max = (self.g + a[2]) * self.tan_max_tilt
+        a_xy = np.hypot(a[0], a[1])
+        if a_xy > a_xy_max:
+            a[:2] *= a_xy_max / a_xy
+        self.acc_sp[:] = a
+
+        # 4) acceleration -> thrust vector -> attitude setpoint + collective thrust
+        F = self.mass * (a + np.array([0.0, 0.0, self.g]))
+        b3_sp = F / np.linalg.norm(F)
+        self.q_sp[:] = attitude_from_thrust(b3_sp, yaw_sp)
+        b3 = q_to_R(q)[:, 2]
+        self.thrust = max(float(F @ b3), 0.0)
+        return self.thrust, self.q_sp

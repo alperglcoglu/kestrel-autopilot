@@ -7,7 +7,7 @@ Keys:
   vehicle.*                          the TRUE vehicle (mass, drag, tau_motor, f_max, ...).
                                      The FC is not told: this creates a model mismatch.
 
-Vectors are written roll,pitch,yaw; one value applies to all three axes.
+Vectors are written roll,pitch,yaw (position.*: x,y,z); one value applies to all three.
 """
 
 from dataclasses import dataclass, fields, replace
@@ -64,7 +64,7 @@ def _parse_value(key, text, current):
         if len(values) == 1:
             values = values * len(current)
         if len(values) != len(current):
-            raise ValueError(f"{key} needs {len(current)} values (roll,pitch,yaw), "
+            raise ValueError(f"{key} needs {len(current)} comma-separated values, "
                              f"got {len(values)}")
         return tuple(values)
     if len(values) != 1:

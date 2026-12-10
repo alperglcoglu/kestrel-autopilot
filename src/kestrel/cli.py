@@ -48,8 +48,8 @@ def cmd_run(args):
 
     change_marks = [(c.t, c.label) for c in changes]
     stem = out / scenario.name
-    png = plots.plot_overview(log, f"{stem}.png", markers=scenario.disturbance_times(),
-                              changes=change_marks)
+    png = plots.plot_overview(log, f"{stem}.png", title=f"Kestrel: {scenario.name}",
+                              markers=scenario.disturbance_times(), changes=change_marks)
     data = export_viewer.log_to_viewer_data(log)
     js = export_viewer.write_json(data, f"{stem}_log.json")
     events = sorted(scenario.events() + [(t, f"Set {lbl}") for t, lbl in change_marks])
@@ -79,7 +79,8 @@ def cmd_list(args):
     for name, sc in SCENARIOS.items():
         print(f"  {name:14s} {sc.description}")
     print("\nParameters (--set KEY=VALUE from the start, --at T:KEY=VALUE in flight).")
-    print("Vectors are roll,pitch,yaw. vehicle.* is the true vehicle; the FC is not told.")
+    print("Vectors are roll,pitch,yaw (position.*: x,y,z). vehicle.* is the true vehicle;"
+          " the FC is not told.")
     for key, value in all_keys().items():
         print(f"  {key:28s} {value}")
     return 0

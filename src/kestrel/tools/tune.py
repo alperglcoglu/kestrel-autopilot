@@ -43,8 +43,11 @@ class Knob:
         return with_value(cfg, self.key, value)
 
 
-RP, YAW = (0, 1), (2,)
+RP, YAW, XY = (0, 1), (2,), (0, 1)
 KNOBS = [
+    Knob("pos kp  xy", "position.pos_kp", 0, 4, XY),
+    Knob("vel kp  xy", "position.vel_kp", 0, 10, XY),
+    Knob("vel ki  xy", "position.vel_ki", 0, 3, XY),
     Knob("rate kp  r/p", "rate.kp", 0, 60, RP),
     Knob("rate ki  r/p", "rate.ki", 0, 40, RP),
     Knob("rate kd  r/p", "rate.kd", 0, 1.5, RP),
@@ -87,7 +90,7 @@ class Tuner:
         self._build_plots()
 
         self.sliders = []
-        top, h = 0.93, 0.042
+        top, h = 0.94, 0.036
         for i, k in enumerate(KNOBS):
             sax = fig.add_axes((0.74, top - i * h, 0.18, 0.025))
             s = Slider(sax, k.label, k.vmin, k.vmax, valinit=k.get(self.cfg),
@@ -115,10 +118,16 @@ class Tuner:
         grey = dict(color="0.6", ls="--", lw=1)
         sp = dict(color="k", ls=":", lw=0.8)
 
-        az.plot(t, b["z_sp"], **sp)
-        az.plot(t, b["pos"][:, 2], **grey)
-        self.l_z, = az.plot(t, b["pos"][:, 2], "C0", label="z")
-        az.set_ylabel("Altitude (m)")
+        # POSITION-mode scenarios also show x and y; ATTITUDE mode only z (x, y just drift)
+        self.pos_axes = (0, 1, 2) if self.scenario.uses_position_mode else (2,)
+        self.l_pos = []
+        for i in self.pos_axes:
+            c = ("C1", "C2", "C0")[i]
+            az.plot(t, b["pos_sp"][:, i], **sp)
+            az.plot(t, b["pos"][:, i], **grey)
+            self.l_pos.append(az.plot(t, b["pos"][:, i], c, label="xyz"[i])[0])
+        self.l_z = self.l_pos[-1]
+        az.set_ylabel("Position (m)" if len(self.pos_axes) > 1 else "Altitude (m)")
 
         for i in (0, 1):
             arp.plot(t, deg(b["eul_sp"][:, i]), **sp)
@@ -172,7 +181,8 @@ class Tuner:
         log = simulate.run(self.scenario, self.cfg)
         results = metrics.evaluate(self.scenario, log)
         deg = np.degrees
-        self.l_z.set_ydata(log["pos"][:, 2])
+        for i, line in zip(self.pos_axes, self.l_pos, strict=True):
+            line.set_ydata(log["pos"][:, i])
         self.l_roll.set_ydata(deg(log["eul"][:, 0]))
         self.l_pitch.set_ydata(deg(log["eul"][:, 1]))
         self.l_yaw.set_ydata(deg(log["eul"][:, 2]))
@@ -199,12 +209,18 @@ class Tuner:
 
         lines = ["               rise ms       overshoot %    settle ms",
                  "              def    now     def    now     def    now"]
+        holds = []
         for name, r in results.items():
             b = self.base_results[name]
+            if isinstance(r, metrics.HoldResult):
+                holds.append(f"{name[:12]:12s} max err cm  {b.max_error * 100:5.1f} "
+                             f"{r.max_error * 100:5.1f}   final {b.final_error * 100:5.2f} "
+                             f"{r.final_error * 100:5.2f}")
+                continue
             lines.append(f"{name[:12]:12s} {ms(b.rise)} {ms(r.rise)}   "
                          f"{pct(b.overshoot)}  {pct(r.overshoot)}   "
                          f"{ms(b.settling)} {ms(r.settling)}")
-        return "\n".join(lines)
+        return "\n".join(lines + ([""] + holds if holds else []))
 
 
 def main(scenario):

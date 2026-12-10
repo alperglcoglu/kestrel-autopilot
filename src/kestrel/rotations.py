@@ -57,3 +57,35 @@ def q_to_euler(q):
     pitch = np.arcsin(np.clip(2 * (w * y - z * x), -1, 1))
     yaw = np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
     return np.array([roll, pitch, yaw])
+
+
+def R_to_q(R):
+    """Quaternion [w, x, y, z] of a rotation matrix (Shepperd's method, numerically safe)."""
+    tr = R[0, 0] + R[1, 1] + R[2, 2]
+    if tr > 0:
+        s = 2 * np.sqrt(tr + 1)
+        q = [0.25 * s, (R[2, 1] - R[1, 2]) / s, (R[0, 2] - R[2, 0]) / s, (R[1, 0] - R[0, 1]) / s]
+    elif R[0, 0] > R[1, 1] and R[0, 0] > R[2, 2]:
+        s = 2 * np.sqrt(1 + R[0, 0] - R[1, 1] - R[2, 2])
+        q = [(R[2, 1] - R[1, 2]) / s, 0.25 * s, (R[0, 1] + R[1, 0]) / s, (R[0, 2] + R[2, 0]) / s]
+    elif R[1, 1] > R[2, 2]:
+        s = 2 * np.sqrt(1 + R[1, 1] - R[0, 0] - R[2, 2])
+        q = [(R[0, 2] - R[2, 0]) / s, (R[0, 1] + R[1, 0]) / s, 0.25 * s, (R[1, 2] + R[2, 1]) / s]
+    else:
+        s = 2 * np.sqrt(1 + R[2, 2] - R[0, 0] - R[1, 1])
+        q = [(R[1, 0] - R[0, 1]) / s, (R[0, 2] + R[2, 0]) / s, (R[1, 2] + R[2, 1]) / s, 0.25 * s]
+    q = np.array(q)
+    return q / np.linalg.norm(q)
+
+
+def attitude_from_thrust(b3, yaw):
+    """Attitude whose body z axis points along unit vector b3 (world) with heading yaw.
+
+    The body x axis is the yaw direction [cos yaw, sin yaw, 0] made perpendicular to b3,
+    so a tilted vehicle keeps (approximately) the requested heading.
+    """
+    heading = np.array([np.cos(yaw), np.sin(yaw), 0.0])
+    b2 = np.cross(b3, heading)
+    b2 /= np.linalg.norm(b2)
+    b1 = np.cross(b2, b3)
+    return R_to_q(np.column_stack((b1, b2, b3)))

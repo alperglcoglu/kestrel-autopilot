@@ -37,7 +37,23 @@ class AltitudeGains:
 
 
 @dataclass(frozen=True)
+class PositionGains:
+    """Position P -> velocity PID -> acceleration. Vectors are (x, y, z), world frame."""
+
+    pos_kp: tuple[float, float, float] = (1.3, 1.3, 1.3)        # (m/s) per m
+    vel_kp: tuple[float, float, float] = (4.0, 4.0, 3.0)        # (m/s^2) per (m/s)
+    vel_ki: tuple[float, float, float] = (0.2, 0.2, 1.0)        # low xy ki: short gust tail
+    vel_kd: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    vel_i_limit: float = 2.0                # integrator clamp (m/s * s)
+    max_vel_xy: float = 3.0                 # m/s
+    max_vel_up: float = 2.0                 # m/s
+    max_vel_down: float = 1.5               # m/s
+    max_tilt_deg: float = 30.0              # limit on the commanded tilt
+
+
+@dataclass(frozen=True)
 class Gains:
     rate: RateGains = field(default_factory=RateGains)
     attitude: AttitudeGains = field(default_factory=AttitudeGains)
     altitude: AltitudeGains = field(default_factory=AltitudeGains)
+    position: PositionGains = field(default_factory=PositionGains)

@@ -14,6 +14,8 @@ import numpy as np
 
 SIGNALS = {
     # name: (log key, column, setpoint key, unit, scale to display unit)
+    "x": ("pos", 0, "pos_sp", "m", 1.0),
+    "y": ("pos", 1, "pos_sp", "m", 1.0),
     "altitude": ("pos", 2, "z_sp", "m", 1.0),
     "roll": ("eul", 0, "eul_sp", "°", 180 / np.pi),
     "pitch": ("eul", 1, "eul_sp", "°", 180 / np.pi),
@@ -31,6 +33,21 @@ class StepResult:
     settling: float         # s (nan if it never settles inside the window)
     rms_error: float        # display unit
     window: float           # length of the evaluation window (s)
+
+
+@dataclass
+class HoldResult:
+    max_error: float        # largest |position - setpoint| in the window (m)
+    rms_error: float        # m
+    final_error: float      # at the end of the window (m)
+    window: float           # s
+
+
+def position_hold(t, pos, pos_sp, t0, t1) -> HoldResult:
+    m = (t >= t0) & (t < t1)
+    err = np.linalg.norm(pos[m] - pos_sp[m], axis=1)
+    return HoldResult(float(err.max()), float(np.sqrt(np.mean(err**2))), float(err[-1]),
+                      t1 - t0)
 
 
 def step_response(t, y, s0, s1, t0, t1, band=0.02):
@@ -57,11 +74,14 @@ def step_response(t, y, s0, s1, t0, t1, band=0.02):
     return rise, overshoot, settling, rms
 
 
-def evaluate(scenario, log) -> dict[str, StepResult]:
-    """Run every StepCheck of the scenario on a log."""
+def evaluate(scenario, log) -> dict:
+    """Run every check of the scenario on a log -> {name: StepResult | HoldResult}."""
     t = log["t"]
     results = {}
     for c in scenario.checks:
+        if not hasattr(c, "signal"):                 # HoldCheck
+            results[c.name] = position_hold(t, log["pos"], log["pos_sp"], c.t0, c.t1)
+            continue
         key, col, sp_key, unit, scale = SIGNALS[c.signal]
         y = (log[key][:, col] if log[key].ndim == 2 else log[key]) * scale
         sp = (log[sp_key][:, col] if log[sp_key].ndim == 2 else log[sp_key]) * scale
@@ -78,12 +98,31 @@ def _ms(x, window=None):
     return f"{x * 1000:.0f} ms"
 
 
-def format_report(results: dict[str, StepResult]) -> str:
+def _pct(x):
+    return "—" if np.isnan(x) else f"{x:.1f} %"
+
+
+def format_report(results: dict) -> str:
+    steps = {n: r for n, r in results.items() if isinstance(r, StepResult)}
+    holds = {n: r for n, r in results.items() if isinstance(r, HoldResult)}
+    out = []
+    if steps:
+        out.append(_step_table(steps))
+    if holds:
+        lines = ["| Position hold | Max error | RMS error | Final error |", "|---|---|---|---|"]
+        for name, r in holds.items():
+            lines.append(f"| {name} | {r.max_error * 100:.1f} cm | {r.rms_error * 100:.1f} cm "
+                         f"| {r.final_error * 100:.2f} cm |")
+        out.append("\n".join(lines))
+    return "\n\n".join(out)
+
+
+def _step_table(results: dict[str, StepResult]) -> str:
     lines = ["| Check | Rise (90 %) | Overshoot | Settling (2 %) | RMS error |",
              "|---|---|---|---|---|"]
     for name, r in results.items():
         settling = _ms(r.settling, r.window)
-        lines.append(f"| {name} | {_ms(r.rise)} | {r.overshoot:.1f} % | {settling} "
+        lines.append(f"| {name} | {_ms(r.rise)} | {_pct(r.overshoot)} | {settling} "
                      f"| {r.rms_error:.3f} {r.unit} |")
     return "\n".join(lines)
 
@@ -95,6 +134,14 @@ def format_comparison(base: dict[str, StepResult], other: dict[str, StepResult],
     lines = [f"| Check | Metric | {a} | {b} | Δ |", "|---|---|---|---|---|"]
     for name in base:
         r0, r1 = base[name], other[name]
+        if isinstance(r0, HoldResult):
+            rows = [("Max error", r0.max_error * 100, r1.max_error * 100, "cm", 1),
+                    ("RMS error", r0.rms_error * 100, r1.rms_error * 100, "cm", 1),
+                    ("Final error", r0.final_error * 100, r1.final_error * 100, "cm", 2)]
+            for i, (metric, v0, v1, unit, nd) in enumerate(rows):
+                lines.append(f"| {name if i == 0 else ''} | {metric} | {v0:.{nd}f} {unit} "
+                             f"| {v1:.{nd}f} {unit} | {v1 - v0:+.{nd}f} |")
+            continue
         rows = [
             ("Rise", r0.rise * 1000, r1.rise * 1000, "ms", 0),
             ("Overshoot", r0.overshoot, r1.overshoot, "%", 1),
@@ -112,7 +159,7 @@ def format_comparison(base: dict[str, StepResult], other: dict[str, StepResult],
     return "\n".join(lines)
 
 
-def to_dict(results: dict[str, StepResult]) -> dict:
+def to_dict(results: dict) -> dict:
     """JSON-friendly form (NaN -> None)."""
     def clean(d):
         return {k: (None if isinstance(v, float) and np.isnan(v) else v) for k, v in d.items()}

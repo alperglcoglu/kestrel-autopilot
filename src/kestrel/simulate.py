@@ -11,7 +11,7 @@ from dataclasses import replace
 import numpy as np
 
 from kestrel.fc.flight_controller import FlightController
-from kestrel.fc.interfaces import FCConfig
+from kestrel.fc.interfaces import FCConfig, Mode
 from kestrel.rotations import q_to_euler
 from kestrel.scenarios.scenario import Scenario
 from kestrel.sim.dynamics import Quadrotor
@@ -20,7 +20,8 @@ from kestrel.sim.params import VehicleParams
 from kestrel.sim.sensors import IdealSensors
 from kestrel.tools.overrides import ParamChange, RunConfig, with_value
 
-LOG_KEYS = ["t", "pos", "z_sp", "q", "eul", "eul_sp", "w", "w_sp", "f"]
+LOG_KEYS = ["t", "pos", "pos_sp", "z_sp", "vel", "vel_sp", "q", "eul", "eul_sp", "w", "w_sp",
+            "f"]
 
 
 def fc_config_from(params: VehicleParams, env: Environment, mass: float) -> FCConfig:
@@ -73,7 +74,13 @@ def run(scenario: Scenario, config: RunConfig | None = None,
 
         log["t"].append(t)
         log["pos"].append(quad.pos.copy())
+        pos_mode = sp.mode == Mode.POSITION
+        # x, y setpoints only exist in POSITION mode
+        log["pos_sp"].append(sp.position if pos_mode else np.array([np.nan, np.nan,
+                                                                    sp.altitude]))
         log["z_sp"].append(sp.altitude)
+        log["vel"].append(quad.vel.copy())
+        log["vel_sp"].append(fc.pos_ctrl.vel_sp.copy() if pos_mode else np.full(3, np.nan))
         log["q"].append(quad.q.copy())
         log["eul"].append(q_to_euler(quad.q))
         log["eul_sp"].append(sp.attitude)

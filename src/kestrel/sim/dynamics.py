@@ -73,7 +73,8 @@ class Quadrotor:
 
         # Translation (world frame): Newton
         R = q_to_R(self.q)
-        acc = R @ np.array([0, 0, T]) / p.mass - np.array([0, 0, g]) - p.drag * self.vel
+        acc = (R @ np.array([0, 0, T]) / p.mass - np.array([0, 0, g]) - p.drag * self.vel
+               + self.env.disturbance_force(t) / p.mass)
         self.acc = acc
         self.vel += acc * dt
         self.pos += self.vel * dt

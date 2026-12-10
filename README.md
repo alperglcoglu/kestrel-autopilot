@@ -18,7 +18,8 @@ to C and run on an STM32 (first hardware-in-the-loop, then a small brushed drone
                  SensorData │                          │ MotorCommand (N per motor)
             ┌───────────────▼──────────────────────────┴──────────────┐
             │  kestrel.fc (flight controller, future C / STM32 code)   │
-            │  estimator -> altitude / attitude / rate control -> mixer│
+            │  estimator -> position | altitude -> attitude -> rate    │
+            │  -> mixer                                                │
             └──────────────────────────▲──────────────────────────────┘
                                        │ Setpoint
                               kestrel.scenarios
@@ -35,7 +36,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run kestrel run --scenario basic_steps
+uv run kestrel run --scenario basic_steps      # also: hover_hold, position_steps
 ```
 
 This prints a step-response report (rise, overshoot, settling, RMS error) and
@@ -93,8 +94,10 @@ docs/                  one short write-up per step, references
 
 ## Results
 
-`basic_steps`: take-off to 1 m, roll 15°, pitch −10°, yaw 45°, torque kick at 9 s.
-Ideal sensors, no position control yet.
+All runs use ideal sensors.
+
+`basic_steps` (ATTITUDE mode): take-off to 1 m, roll 15°, pitch −10°, yaw 45°,
+torque kick at 9 s. No position loop, so the vehicle drifts.
 
 | Check | Rise (90 %) | Overshoot | Settling (2 %) | RMS error |
 |---|---|---|---|---|
@@ -103,7 +106,24 @@ Ideal sensors, no position control yet.
 | Pitch −10° | 261 ms | 3.8 % | 540 ms | 3.357 ° |
 | Yaw 45° | 664 ms | 1.2 % | 837 ms | 11.756 ° |
 
+`position_steps` (POSITION mode): 1 m steps in x, y, z, then a 90° yaw turn.
+
+| Check | Rise (90 %) | Overshoot | Settling (2 %) |
+|---|---|---|---|
+| x +1 m | 1358 ms | 0.1 % | 2136 ms |
+| y +1 m | 1359 ms | 0.1 % | 2137 ms |
+| z +1 m | 1320 ms | 3.4 % | 2650 ms |
+| Yaw 90° | 896 ms | 0.6 % | 1106 ms |
+
+`hover_hold` (POSITION mode): hold (0, 0, 1 m) through disturbances.
+
+| Disturbance | Max error | Final error |
+|---|---|---|
+| Torque kick, 0.15 N m for 0.1 s | 2.7 cm | 0.20 cm |
+| Gust, 2 N sideways for 0.5 s | 22.7 cm | 0.75 cm |
+
 Metric definitions: [docs/02-scenarios-and-metrics.md](docs/02-scenarios-and-metrics.md).
+Position control: [docs/03-position-control.md](docs/03-position-control.md).
 
 ## Roadmap
 
@@ -111,7 +131,7 @@ Metric definitions: [docs/02-scenarios-and-metrics.md](docs/02-scenarios-and-met
 
 - [x] 1. Refactor into `sim` / `fc` architecture with a regression test
 - [x] 2. Scenario structure and automatic metric report
-- [ ] 3. Position control (position P -> velocity PID -> attitude + thrust)
+- [x] 3. Position control (position P -> velocity PID -> attitude + thrust)
 - [ ] 4. Waypoint following, waypoints and setpoint drawn in the viewer
 - [ ] 5. Sensor models: IMU, barometer, GPS, magnetometer
 - [ ] 6. Estimation: complementary filter -> Mahony -> EKF
