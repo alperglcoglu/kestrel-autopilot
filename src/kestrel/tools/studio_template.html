@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kestrel studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Same look as the viewer: a calm ground station. One orange accent for "changed". */
+:root{color-scheme:light dark;--bg:light-dark(#f3f6f8,#0c141b);--ink:light-dark(#0f1b24,#e4ecf1);--mute:light-dark(#5a6b77,#8fa2b0);--line:light-dark(#d6dee4,#22313c);--card:light-dark(#ffffff,#121e27);--acc:#ff7a1a;--acc-soft:light-dark(#fff1e6,#2a1c10);--blue:light-dark(#1f6fb2,#5fb0f0);--bad:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;margin:0}
+code,.mono{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+header{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:22px max(3vw,16px) 14px}
+header h1{font-size:clamp(24px,3vw,34px)}
+header p{margin:4px 0 0;color:var(--mute)}
+.btn{min-height:42px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-weight:500;text-decoration:none;color:var(--ink)}
+.btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.live{background:var(--acc);color:#1b0d00;border-color:var(--acc);font-weight:600}
+.btn:disabled{opacity:.5;cursor:wait}
+
+.layout{display:grid;grid-template-columns:minmax(330px,430px) minmax(0,1fr);gap:18px;padding:0 max(3vw,16px) 40px;align-items:start}
+@media (max-width:900px){.layout{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:17px;margin-bottom:8px}
+.hint{color:var(--mute);font-size:13px;margin:4px 0 0}
+
+select.big{width:100%;min-height:40px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 10px}
+.presets{display:grid;gap:6px}
+.preset{text-align:left;border:1px solid var(--line);background:transparent;border-radius:10px;padding:8px 10px;cursor:pointer}
+.preset b{display:block;font-weight:600}
+.preset span{color:var(--mute);font-size:13px}
+.preset:hover{border-color:var(--acc)}
+
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.tools input[type=search]{flex:1 1 160px;min-height:38px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 10px}
+.tools label{display:inline-flex;gap:6px;align-items:center;color:var(--mute);font-size:13px}
+details.group{border-top:1px solid var(--line)}
+details.group summary{cursor:pointer;padding:9px 0;font-weight:600;list-style-position:outside}
+details.group summary .count{color:var(--acc);font-weight:600;margin-left:6px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 150px 32px;gap:4px 8px;align-items:center;padding:6px 0 8px;border-bottom:1px dashed color-mix(in srgb,var(--line) 70%,transparent)}
+.prow label code{font-size:12.5px}
+.prow input,.prow select{min-height:32px;border-radius:7px;border:1px solid var(--line);background:var(--card);padding:0 8px;width:100%}
+.prow .reset{min-height:32px;border:0;background:transparent;cursor:pointer;color:var(--mute);border-radius:7px}
+.prow .reset:hover{color:var(--acc)}
+.prow small{grid-column:1/-1;color:var(--mute);font-size:12.5px;line-height:1.35}
+.prow.changed{background:var(--acc-soft);border-radius:8px;padding-left:6px;padding-right:6px}
+.prow.changed label code{color:var(--acc);font-weight:700}
+.prow.bad input{border-color:var(--bad)}
+.lock{font-size:11px;border:1px solid var(--line);border-radius:5px;padding:0 4px;margin-left:4px;color:var(--mute)}
+
+.at{display:grid;grid-template-columns:70px minmax(0,1fr) 90px 32px;gap:6px;align-items:center;margin-bottom:6px}
+.at input,.at select{min-height:32px;border-radius:7px;border:1px solid var(--line);background:var(--card);padding:0 6px;width:100%}
+.at button{border:0;background:transparent;cursor:pointer;color:var(--mute);min-height:32px}
+
+.bar{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.status{color:var(--mute);font-size:14px}
+.cmd{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 8px 6px 12px;margin:4px 0 14px}
+.cmd code{flex:1;overflow-x:auto;white-space:nowrap}
+.cmd button{border:1px solid var(--line);background:transparent;border-radius:7px;cursor:pointer;min-height:30px;padding:0 10px}
+.error{border:1px solid var(--bad);color:var(--bad);border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.empty{color:var(--mute);border:1px dashed var(--line);border-radius:14px;padding:30px;text-align:center}
+.report table{border-collapse:collapse;width:100%;margin:4px 0 16px;font-size:14px;font-variant-numeric:tabular-nums}
+.report th,.report td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.report th{color:var(--mute);font-weight:600}
+.report .tbl{overflow-x:auto}
+figure{margin:0 0 16px}
+figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+figcaption{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:4px}
+iframe{width:100%;height:760px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Kestrel studio</h1>
+  <p>Pick a scenario, change anything you like, press Run. No commands to remember.</p></div>
+  <button class="btn live" id="fly">Fly it live with these settings ↗</button>
+</header>
+
+<div class="layout">
+  <aside>
+    <div class="card"><h2>Scenario</h2>
+      <select class="big" id="scenario" aria-label="Scenario"></select>
+      <p class="hint" id="scdesc"></p>
+    </div>
+    <div class="card"><h2>Ready-made experiments</h2>
+      <p class="hint" style="margin:0 0 8px">One click fills in the settings and runs.</p>
+      <div class="presets" id="presets"></div>
+    </div>
+    <div class="card"><h2>Parameters</h2>
+      <div class="tools">
+        <input type="search" id="search" placeholder="Search, e.g. gps, mass, kd" aria-label="Search parameters">
+        <label><input type="checkbox" id="onlychanged"> changed only</label>
+        <button class="btn" id="resetall" style="min-height:34px">Reset all</button>
+      </div>
+      <p class="hint" style="margin:0 0 6px">Orange = differs from the default. Three numbers are roll, pitch, yaw (position: x, y, z); one number sets all three.</p>
+      <div id="params"></div>
+    </div>
+    <div class="card"><h2>Changes during the flight</h2>
+      <p class="hint" style="margin:0 0 8px">Change a parameter at a moment of the flight, e.g. drop the mass at 8 s.</p>
+      <div id="atlist"></div>
+      <button class="btn" id="addat" style="min-height:34px">+ Add a change</button>
+    </div>
+  </aside>
+
+  <main>
+    <div class="bar">
+      <button class="btn main" id="b-run" title="Ctrl+Enter">▶ Run</button>
+      <button class="btn" id="b-compare">Compare with the defaults</button>
+      <button class="btn" id="b-est">Compare all estimators</button>
+      <span class="status" id="status" role="status"></span>
+    </div>
+    <div id="cmdbox" hidden><div class="cmd"><span class="hint" style="margin:0">Same as:</span><code id="cmd"></code><button id="copy">Copy</button></div></div>
+    <div id="error" class="error" hidden role="alert"></div>
+    <div id="results"><div class="empty">Results appear here: metric tables, plots and a 3D replay of the flight.</div></div>
+  </main>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm = s => String(s).replace(/\s+/g, '');
+let S = null;                       // /api/state
+const values = {};                  // key -> text in the form
+let atList = [];                    // [{t, key, value}]
+let wasOpen = null;                 // groups open before a search
+
+async function api(path, body){
+  const r = await fetch(path, body === undefined ? {} :
+    {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function changed(){
+  const out = {};
+  for (const p of S.params) if (norm(values[p.key]) !== norm(p.default)) out[p.key] = values[p.key];
+  return out;
+}
+function save(){
+  localStorage.setItem('kestrel-studio', JSON.stringify({scenario:$('scenario').value, set:changed(), at:atList}));
+}
+
+// --- parameters
+function buildParams(){
+  const groups = {};
+  S.params.forEach(p => (groups[p.group] = groups[p.group] || {title:p.group_title, items:[]}).items.push(p));
+  $('params').innerHTML = Object.entries(groups).map(([g, G]) => `
+    <details class="group" data-group="${g}"><summary>${esc(G.title)}<span class="count" id="cnt-${g}"></span></summary>
+    ${G.items.map(p => {
+      const id = 'p-' + p.key.replace('.', '-');
+      const input = p.kind === 'choice'
+        ? `<select id="${id}" data-key="${p.key}">${p.choices.map(c => `<option>${esc(c)}</option>`).join('')}</select>`
+        : `<input id="${id}" data-key="${p.key}" inputmode="${p.kind === 'vector' ? 'text' : 'decimal'}" autocomplete="off" spellcheck="false">`;
+      return `<div class="prow" id="row-${p.key}" data-key="${p.key}">
+        <label for="${id}"><code>${esc(p.key)}</code>${p.start_only ? '<span class="lock" title="Only from the start, not during the flight">start only</span>' : ''}</label>
+        ${input}<button class="reset" data-key="${p.key}" title="Back to the default (${esc(p.default)})" aria-label="Reset ${esc(p.key)}">↺</button>
+        <small>${esc(p.help)} Default: <b>${esc(p.default)}</b></small></div>`;
+    }).join('')}</details>`).join('');
+  S.params.forEach(p => { const el = document.querySelector(`[data-key="${p.key}"]:is(input,select)`); el.value = values[p.key]; });
+  $('params').addEventListener('input', e => { const k = e.target.dataset.key; if (!k) return; values[k] = e.target.value; refresh(); });
+  $('params').addEventListener('change', e => { const k = e.target.dataset.key; if (!k) return; values[k] = e.target.value; refresh(); });
+  $('params').addEventListener('click', e => {
+    const b = e.target.closest('.reset'); if (!b) return;
+    const p = S.params.find(x => x.key === b.dataset.key); values[p.key] = p.default;
+    document.querySelector(`[data-key="${p.key}"]:is(input,select)`).value = p.default; refresh();
+  });
+}
+function refresh(){
+  const ch = changed(), q = $('search').value.trim().toLowerCase(), only = $('onlychanged').checked;
+  const counts = {};
+  for (const p of S.params){
+    const row = $('row-' + p.key), isCh = p.key in ch;
+    row.classList.toggle('changed', isCh);
+    if (isCh) counts[p.group] = (counts[p.group] || 0) + 1;
+    row.hidden = (only && !isCh) || (q && !(p.key + ' ' + p.help).toLowerCase().includes(q));
+  }
+  const filtering = Boolean(q || only);
+  const groups = document.querySelectorAll('details.group');
+  // Filtering opens the groups that match; clearing the filter gives back the user's own layout.
+  if (filtering && !wasOpen) wasOpen = new Set([...groups].filter(d => d.open).map(d => d.dataset.group));
+  groups.forEach(d => {
+    const g = d.dataset.group, n = counts[g] || 0;
+    $('cnt-' + g).textContent = n ? `${n} changed` : '';
+    const anyVisible = [...d.querySelectorAll('.prow')].some(r => !r.hidden);
+    d.hidden = !anyVisible;
+    if (filtering) d.open = anyVisible;
+    else if (wasOpen) d.open = wasOpen.has(g);
+  });
+  if (!filtering) wasOpen = null;
+  save();
+}
+
+// --- changes during the flight
+function buildAt(){
+  const keys = S.params.filter(p => !p.start_only).map(p => p.key);
+  $('atlist').innerHTML = atList.map((c, i) => `<div class="at">
+    <input aria-label="Time (s)" data-i="${i}" data-f="t" value="${esc(c.t)}" inputmode="decimal" title="seconds into the flight">
+    <select aria-label="Parameter" data-i="${i}" data-f="key">${keys.map(k => `<option ${k === c.key ? 'selected' : ''}>${k}</option>`).join('')}</select>
+    <input aria-label="New value" data-i="${i}" data-f="value" value="${esc(c.value)}">
+    <button data-del="${i}" aria-label="Remove">✕</button></div>`).join('')
+    + (atList.length ? '<p class="hint">time (s) · parameter · new value</p>' : '');
+  save();
+}
+$('atlist').addEventListener('input', e => { const i = e.target.dataset.i; if (i == null) return; atList[i][e.target.dataset.f] = e.target.value; save(); });
+$('atlist').addEventListener('click', e => { if (e.target.dataset.del == null) return; atList.splice(+e.target.dataset.del, 1); buildAt(); });
+$('addat').onclick = () => {
+  const key = 'vehicle.mass', p = S.params.find(x => x.key === key);
+  atList.push({t: 8, key, value: p.default}); buildAt();
+};
+
+// --- results
+function md(text){
+  return text.split(/\n\s*\n/).map(block => {
+    const lines = block.trim().split('\n');
+    if (!lines[0].startsWith('|')) return `<p>${esc(block)}</p>`;
+    const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+    const head = cells(lines[0]), body = lines.slice(2).map(cells);
+    return `<div class="tbl"><table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${
+      body.map(r => `<tr>${r.map(c => `<td>${esc(c).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }).join('');
+}
+function show(res){
+  $('cmd').textContent = res.command; $('cmdbox').hidden = false;
+  let html = `<div class="report card">${md(res.report)}</div>`;
+  for (const f of res.files){
+    if (f.type === 'png') html += `<figure><img src="${f.url}" alt="${esc(f.title)}" loading="lazy"><figcaption><span>${esc(f.title)}</span><a href="${f.url}" target="_blank" rel="noopener">open full size</a></figcaption></figure>`;
+    else if (f.type === 'html') html += `<figure><iframe src="${f.url}" title="3D replay of the flight"></iframe><figcaption><span>3D replay (drag to orbit)</span><a href="${f.url}" target="_blank" rel="noopener">open in a new tab</a></figcaption></figure>`;
+    else html += `<p><a href="${f.url}" target="_blank" rel="noopener">${esc(f.title)}</a></p>`;
+  }
+  $('results').innerHTML = html;
+}
+let busy = false;
+async function run(kind){
+  if (busy) return;
+  busy = true; document.querySelectorAll('.bar .btn').forEach(b => b.disabled = true);
+  $('error').hidden = true;
+  document.querySelectorAll('.prow.bad').forEach(r => r.classList.remove('bad'));
+  const label = {run:'Flying', compare:'Flying twice (default and yours)', estimators:'Flying once per estimator'}[kind];
+  $('status').textContent = `${label}… this takes a few seconds.`;
+  try {
+    const res = await api('/api/run', {kind, scenario:$('scenario').value, set:changed(), at:atList});
+    show(res); $('status').textContent = `Done in ${res.seconds} s.`;
+  } catch (err){
+    $('error').textContent = err.message; $('error').hidden = false; $('status').textContent = '';
+    const m = err.message.match(/([a-z_]+\.[a-z_]+)/);
+    if (m && $('row-' + m[1])){ const r = $('row-' + m[1]); r.classList.add('bad'); r.closest('details').open = true; }
+  } finally {
+    busy = false; document.querySelectorAll('.bar .btn').forEach(b => b.disabled = false);
+  }
+}
+$('b-run').onclick = () => run('run');
+$('b-compare').onclick = () => run('compare');
+$('b-est').onclick = () => run('estimators');
+addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); run('run'); } });
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('cmd').textContent); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Select and copy'; } setTimeout(() => $('copy').textContent = 'Copy', 1500); };
+
+$('fly').onclick = async () => {
+  const w = window.open('about:blank', '_blank');
+  try { await api('/live/start', {set:changed()}); if (w) w.location = '/live'; else location = '/live'; }
+  catch (err){ if (w) w.close(); $('error').textContent = err.message; $('error').hidden = false; }
+};
+
+function applySettings(scenario, set, at){
+  $('scenario').value = scenario; $('scdesc').textContent = S.scenarios.find(s => s.name === scenario).description;
+  for (const p of S.params){
+    values[p.key] = set[p.key] ?? p.default;
+    document.querySelector(`[data-key="${p.key}"]:is(input,select)`).value = values[p.key];
+  }
+  atList = at.map(c => ({...c})); buildAt(); refresh();
+}
+
+// --- start
+(async () => {
+  S = await api('/api/state');
+  $('scenario').innerHTML = S.scenarios.map(s => `<option value="${s.name}">${s.name}  (${s.duration} s)</option>`).join('');
+  $('scenario').onchange = () => { $('scdesc').textContent = S.scenarios.find(s => s.name === $('scenario').value).description; save(); };
+  S.params.forEach(p => values[p.key] = p.default);
+  buildParams();
+  $('presets').innerHTML = S.presets.map((p, i) => `<button class="preset" data-i="${i}"><b>${esc(p.title)}</b><span>${esc(p.text)}</span></button>`).join('');
+  $('presets').onclick = e => {
+    const b = e.target.closest('.preset'); if (!b) return;
+    const p = S.presets[+b.dataset.i];
+    applySettings(p.scenario, p.set, p.at); run(p.kind);
+  };
+  $('search').oninput = refresh; $('onlychanged').onchange = refresh;
+  $('resetall').onclick = () => applySettings($('scenario').value, {}, []);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('kestrel-studio')); } catch {}
+  const known = k => S.params.some(p => p.key === k);
+  if (saved && S.scenarios.some(s => s.name === saved.scenario))
+    applySettings(saved.scenario, Object.fromEntries(Object.entries(saved.set || {}).filter(([k]) => known(k))),
+                  (saved.at || []).filter(c => known(c.key)));
+  else applySettings(S.scenarios[0].name, {}, []);
+})().catch(err => { $('error').textContent = 'Could not reach the Kestrel server: ' + err.message; $('error').hidden = false; });
+}
+</script>
+</body>
+</html>

@@ -30,6 +30,7 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
 <header class="band top" style="padding-bottom:14px">
   <h1 id="title">Watch the flight</h1>
   <p id="subtitle">A Kestrel simulation run, replayed in 3D. Drag to orbit, scroll to zoom.</p>
+  <a id="studio-link" href="/" hidden style="color:var(--blue);font-weight:600">← Back to the studio</a>
 </header>
 
 <style>
@@ -105,7 +106,7 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
   <div class="card"><h2>Tune while flying</h2>
     <div class="knobs" id="knobs"></div>
     <div class="btns"><button id="b-defaults">Back to defaults (restarts)</button></div>
-    <p class="note" style="margin:0">Changes apply at once, like a ground station editing parameters in flight. Orange labels differ from the defaults. When you stop <code>kestrel live</code>, it prints the matching <code>--set</code> command.</p>
+    <p class="note" style="margin:0">Changes apply at once, like a ground station editing parameters in flight. Orange labels differ from the defaults. When you stop the Kestrel server (Ctrl+C), it prints the matching <code>--set</code> command.</p>
   </div>
 </section>
 
@@ -137,7 +138,7 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
   <div><h2>What you are watching</h2>
   <p>This is not an animation but the simulation itself: every frame is a sample of the 1 kHz physics loop, downsampled to 50 Hz. The orange marks on the timeline are scenario events (setpoint steps, disturbances).</p>
   <p>In ATTITUDE mode the drone drifts in the direction it tilts. In POSITION and MISSION modes it holds or follows a position; the orange dot is the position setpoint.</p>
-  <p>Want to fly it yourself? Run <code>uv run kestrel live</code>.</p></div>
+  <p>Want to fly it yourself? Run <code>uv run kestrel</code> and press <b>Fly it live</b>.</p></div>
   <div><h2>Replaying your own run</h2>
   <ol><li>Change gains or the scenario under <code>src/kestrel/</code>.</li>
   <li>Run <code>uv run kestrel run --scenario basic_steps</code>; it writes <code>out/basic_steps_log.json</code> and <code>out/viewer.html</code>.</li>
@@ -375,7 +376,7 @@ const stick = {roll:0, pitch:0, yaw:0, throttle:0}, held = new Set();
 const KEYMAP = {KeyW:['throttle',1], KeyS:['throttle',-1], KeyA:['yaw',-1], KeyD:['yaw',1],
                 ArrowUp:['pitch',1], ArrowDown:['pitch',-1], ArrowLeft:['roll',-1], ArrowRight:['roll',1]};
 function post(path, body){
-  return fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+  return fetch((LIVE.base || '') + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
     .then(r => r.json()).catch(() => ({ok:false}));
 }
 function liveInput(dtw){
@@ -435,7 +436,7 @@ function startLive(){
   document.title = 'Kestrel: live flight';
   $('title').textContent = 'Fly it live';
   $('subtitle').textContent = 'The simulation runs in real time on your machine. Fly with the keyboard or a gamepad; drag to orbit, scroll to zoom.';
-  $('replay-ctl').hidden = true; $('live').hidden = false;
+  $('replay-ctl').hidden = true; $('live').hidden = false; $('studio-link').hidden = false;
   D = {f_max: 6, rows: []}; rows = D.rows; dtD = 0.02; fMax = 6; events = []; hasSp = true;
   $('lg-sp').hidden = false; buildTrail(); buildWaypoints(); setFollow(true);
   const clear = () => { rows.length = 0; events.length = 0; tPlay = 0; drone.position.set(0, 0, 0);
@@ -454,7 +455,7 @@ function startLive(){
     trailPos[3*i] = r[1]; trailPos[3*i+1] = r[3]; trailPos[3*i+2] = -r[2];
     trail.geometry.attributes.position.needsUpdate = true;
   });
-  es.onerror = () => { hud.textContent = 'Connection to kestrel live lost: is it still running?'; };
+  es.onerror = () => { hud.textContent = 'Connection to the Kestrel server lost: is it still running?'; };
   setInterval(sendSticks, 20);
   $('m-position').onclick = () => setMode('position');
   $('m-angle').onclick = () => setMode('angle');

@@ -1,7 +1,10 @@
 # Live mode: fly it yourself
 
+The easiest way in is the studio (`uv run kestrel`, [08-studio.md](08-studio.md)):
+"Fly it live" starts this page with the parameters you set there.
+
 ```bash
-uv run kestrel live            # opens http://127.0.0.1:8765/ in your browser
+uv run kestrel live            # opens http://127.0.0.1:8765/live in your browser
 uv run kestrel live --no-browser --port 9000 --set rate.kd=0.3,0.3,0
 ```
 
@@ -24,8 +27,8 @@ Keys are on/off, so the page ramps them (full stick in ~0.3 s, back to centre in
 ## How it is put together
 
 ```
-browser --POST /input (sticks, 50 Hz)----> http.server --> LiveSim (sim thread, 1 kHz)
-browser <--GET /stream (server-sent events)-- rows at 50 Hz, the 22 viewer columns
+browser --POST /live/input (sticks, 50 Hz)----> http.server --> LiveSim (sim thread, 1 kHz)
+browser <--GET /live/stream (server-sent events)-- rows at 50 Hz, the 22 viewer columns
 ```
 
 * `kestrel/live.py` uses only the standard library: `ThreadingHTTPServer` plus

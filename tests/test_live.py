@@ -6,7 +6,8 @@ import json
 import numpy as np
 import pytest
 
-from kestrel.live import KNOBS, LiveServer, LiveSim
+from kestrel.app import AppServer
+from kestrel.live import KNOBS, LiveSim
 from kestrel.tools.export_viewer import COLUMNS
 from kestrel.tools.overrides import RunConfig
 
@@ -67,8 +68,8 @@ def test_frames_match_the_viewer_format():
 
 
 @pytest.fixture
-def server():
-    s = LiveServer(port=0)                         # any free port
+def server(tmp_path):
+    s = AppServer(port=0, out=tmp_path)            # any free port
     s.start()
     yield s
     s.shutdown()
@@ -86,30 +87,30 @@ def request(server, method, path, body=None, headers=None):
 
 
 def test_server_page_and_controls(server):
-    status, page = request(server, "GET", "/")
-    assert status == 200 and b'{"stream":"/stream"}' in page
-    assert request(server, "POST", "/input", {"pitch": 0.5})[0] == 200
-    assert request(server, "POST", "/mode", {"mode": "angle"})[0] == 200
-    assert request(server, "POST", "/mode", {"mode": "acro"})[0] == 400
-    status, body = request(server, "POST", "/knob", {"index": 0, "value": 1.0})
+    status, page = request(server, "GET", "/live")
+    assert status == 200 and b'"stream":"/live/stream"' in page
+    assert request(server, "POST", "/live/input", {"pitch": 0.5})[0] == 200
+    assert request(server, "POST", "/live/mode", {"mode": "angle"})[0] == 200
+    assert request(server, "POST", "/live/mode", {"mode": "acro"})[0] == 400
+    status, body = request(server, "POST", "/live/knob", {"index": 0, "value": 1.0})
     assert status == 200 and json.loads(body)["value"] == 1.0
-    assert request(server, "POST", "/disturb", {"kind": "gust"})[0] == 200
-    assert request(server, "POST", "/sensors", {"model": "realistic"})[0] == 200
-    assert request(server, "POST", "/sensors", {"model": "perfect"})[0] == 400
-    assert request(server, "POST", "/reset", {})[0] == 200
-    assert request(server, "POST", "/nowhere", {})[0] == 404
+    assert request(server, "POST", "/live/disturb", {"kind": "gust"})[0] == 200
+    assert request(server, "POST", "/live/sensors", {"model": "realistic"})[0] == 200
+    assert request(server, "POST", "/live/sensors", {"model": "perfect"})[0] == 400
+    assert request(server, "POST", "/live/reset", {})[0] == 200
+    assert request(server, "POST", "/live/nowhere", {})[0] == 404
 
 
 def test_server_refuses_other_sites(server):
     # another host name (DNS rebinding) and a non-JSON form post (cross-site request)
     assert request(server, "GET", "/", headers={"Host": "evil.example:80"})[0] == 403
-    status, _ = request(server, "POST", "/input", headers={"Content-Type": "text/plain"})
+    status, _ = request(server, "POST", "/live/input", headers={"Content-Type": "text/plain"})
     assert status == 415
 
 
 def test_stream_sends_hello_then_rows(server):
     c = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
-    c.request("GET", "/stream", headers={"Host": f"127.0.0.1:{server.port}"})
+    c.request("GET", "/live/stream", headers={"Host": f"127.0.0.1:{server.port}"})
     r = c.getresponse()
     assert r.status == 200 and r.getheader("Content-Type") == "text/event-stream"
     events = []

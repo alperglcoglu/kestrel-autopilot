@@ -1,5 +1,6 @@
 """Command line interface.
 
+    kestrel                                   (the studio: everything below, in the browser)
     kestrel run --scenario basic_steps [--set KEY=VALUE ...] [--at T:KEY=VALUE ...] [--json]
     kestrel compare --scenario basic_steps --set attitude.kp=8,8,2.8
     kestrel list
@@ -11,14 +12,13 @@
 """
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
-from kestrel import simulate
+from kestrel import jobs
 from kestrel.scenarios import SCENARIOS
-from kestrel.tools import export_viewer, metrics, plots
 from kestrel.tools.overrides import RunConfig, all_keys, apply_overrides, parse_change
+from kestrel.tools.param_help import GROUPS, HELP
 
 
 def _config(args):
@@ -35,83 +35,40 @@ def _describe(args):
 def cmd_run(args):
     scenario = SCENARIOS[args.scenario]
     cfg, changes = _config(args)
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-
-    log = simulate.run(scenario, cfg, changes)
-    results = metrics.evaluate(scenario, log)
-
+    report = {"scenario": scenario.name, "set": args.set or [], "at": args.at or []} \
+        if args.json else None
+    res = jobs.run_job(scenario, cfg, changes, Path(args.out), json_report=report)
     print(f"Scenario: {scenario.name}: {scenario.description}")
     if args.set or args.at:
         print("Overrides: " + _describe(args))
     print()
-    print(metrics.format_report(results))
+    print(res.report)
     print()
-
-    change_marks = [(c.t, c.label) for c in changes]
-    stem = out / scenario.name
-    png = plots.plot_overview(log, f"{stem}.png", title=f"Kestrel: {scenario.name}",
-                              markers=scenario.disturbance_times(), changes=change_marks)
-    if scenario.mission:
-        route = plots.plot_route(log, f"{stem}_xy.png", title=f"Kestrel: {scenario.name}")
-        print(f"Route:  {route}")
-    if cfg.sensors.model != "ideal":
-        sens = plots.plot_sensors(log, f"{stem}_sensors.png",
-                                  title=f"Kestrel: {scenario.name}, {cfg.sensors.model} sensors")
-        print(f"Sensors: {sens}")
-    if cfg.fc_estimator != "ideal" or cfg.sensors.model != "ideal":
-        est = plots.plot_estimators({cfg.fc_estimator: log}, f"{stem}_estimation.png",
-                                    title=f"Kestrel: {scenario.name}, estimate minus truth")
-        print(f"Estimation: {est}")
-    data = export_viewer.log_to_viewer_data(log)
-    js = export_viewer.write_json(data, f"{stem}_log.json")
-    events = sorted(scenario.events() + [(t, f"Set {lbl}") for t, lbl in change_marks])
-    html = export_viewer.write_viewer(data, out / "viewer.html", events=events)
-    print(f"Plot:   {png}\nLog:    {js}\nViewer: {html}")
-    if args.json:
-        report = {"scenario": scenario.name, "set": args.set or [], "at": args.at or [],
-                  "checks": metrics.to_dict(results)}
-        rep = Path(f"{stem}_report.json")
-        rep.write_text(json.dumps(report, indent=2, ensure_ascii=False))
-        print(f"Report: {rep}")
+    for title, path in res.files.items():
+        print(f"{title + ':':22s} {path}")
     return 0
 
 
 def cmd_compare(args):
     scenario = SCENARIOS[args.scenario]
     cfg, changes = _config(args)
-    base = metrics.evaluate(scenario, simulate.run(scenario))
-    variant = metrics.evaluate(scenario, simulate.run(scenario, cfg, changes))
     print(f"Scenario: {scenario.name}\nVariant: {_describe(args)}\n")
-    print(metrics.format_comparison(base, variant, labels=("default", "variant")))
+    print(jobs.compare_job(scenario, cfg, changes).report)
     return 0
 
 
 def cmd_estimators(args):
     from dataclasses import replace
 
-    from kestrel.fc.estimator import ESTIMATORS
-
     scenario = SCENARIOS[args.scenario]
     cfg, changes = _config(args)
     if not any(i.startswith("sensors.model=") for i in (args.set or [])):
         cfg = replace(cfg, sensors=replace(cfg.sensors, model="realistic"))
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    logs, results = {}, {}
-    for name in ESTIMATORS:
-        logs[name] = simulate.run(scenario, replace(cfg, fc_estimator=name), changes)
-        results[name] = metrics.evaluate(scenario, logs[name])
-    print(f"Scenario: {scenario.name}, {cfg.sensors.model} sensors, seed {cfg.sensors.seed}")
-    print("('ideal' reads the true attitude and the raw position sensors: a reference.)\n")
-    print(metrics._estimation_table({n: r["Estimation"] for n, r in results.items()}))
-    print()
-    print(metrics.format_flight_table(results))
-    png = plots.plot_estimators({n: lg for n, lg in logs.items() if n != "ideal"},
-                                out / f"{scenario.name}_estimators.png",
-                                title=f"Kestrel: {scenario.name}, estimate minus truth "
-                                      f"({cfg.sensors.model} sensors)")
-    print(f"\nPlot: {png}")
+    res = jobs.estimators_job(scenario, cfg, changes, Path(args.out))
+    print(f"Scenario: {scenario.name}\n")
+    print(res.report)
+    for title, path in res.files.items():
+        print(f"\n{title}: {path}")
     return 0
 
 
@@ -120,10 +77,17 @@ def cmd_list(args):
     for name, sc in SCENARIOS.items():
         print(f"  {name:14s} {sc.description}")
     print("\nParameters (--set KEY=VALUE from the start, --at T:KEY=VALUE in flight).")
-    print("Vectors are roll,pitch,yaw (position.*: x,y,z). vehicle.* is the true vehicle;"
-          " the FC is not told.")
+    print("Vectors are roll,pitch,yaw (position.*: x,y,z); one value sets all three.")
+    print("Easier: run `uv run kestrel` and change them in the browser.")
+    group = None
     for key, value in all_keys().items():
-        print(f"  {key:28s} {value}")
+        g = key.split(".", 1)[0]
+        if g != group:
+            group = g
+            print(f"\n  {GROUPS[g]}")
+        if isinstance(value, tuple):
+            value = ",".join(f"{v:g}" for v in value)
+        print(f"    {key:30s} {value!s:16s} {HELP[key]}")
     return 0
 
 
@@ -142,26 +106,27 @@ def _stop(signum, frame):
     raise KeyboardInterrupt
 
 
-def cmd_live(args):
+def _serve(port, config, page, no_browser, name):
     import signal
     import time
     import webbrowser
 
-    from kestrel import live
+    from kestrel.app import AppServer
     from kestrel.tools.tune import set_args
 
     try:
-        server = live.LiveServer(args.port, apply_overrides(RunConfig(), args.set or []))
+        server = AppServer(port, config)
     except OSError as e:
-        print(f"kestrel live: cannot listen on port {args.port}: {e}", file=sys.stderr)
+        print(f"kestrel: cannot listen on port {port}: {e}", file=sys.stderr)
         return 1
     # Stop cleanly on Ctrl+C and on kill (SIGTERM), also when started in the background.
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
     server.start()
-    print(f"Kestrel live: {server.url}   (Ctrl+C to stop)", flush=True)
-    if not args.no_browser:
-        webbrowser.open(server.url)
+    url = server.url.rstrip("/") + page
+    print(f"Kestrel {name}: {url}   (Ctrl+C to stop)", flush=True)
+    if not no_browser:
+        webbrowser.open(url)
     try:
         while True:
             time.sleep(0.5)
@@ -171,14 +136,25 @@ def cmd_live(args):
         server.shutdown()
     items = set_args(server.sim.cfg)
     if items:
-        print("\nYour tuning, to reproduce it:\n  uv run kestrel run "
+        print("\nYour live tuning, to reproduce it:\n  uv run kestrel run "
               + " ".join(f"--set {i}" for i in items))
     return 0
 
 
+def cmd_ui(args):
+    return _serve(args.port, RunConfig(), "/", args.no_browser, "studio")
+
+
+def cmd_live(args):
+    return _serve(args.port, apply_overrides(RunConfig(), args.set or []), "/live",
+                  args.no_browser, "live")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kestrel", description="Kestrel quadrotor simulator")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument("--port", type=int, default=8765, help="studio port (default: 8765)")
+    parser.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    sub = parser.add_subparsers(dest="command")
 
     def scenario_args(p):
         p.add_argument("--scenario", choices=sorted(SCENARIOS), default="basic_steps")
@@ -201,6 +177,11 @@ def main(argv=None):
     p_tune.add_argument("--scenario", choices=sorted(SCENARIOS), default="basic_steps")
     p_tune.set_defaults(func=cmd_tune)
 
+    p_ui = sub.add_parser("ui", help="open the studio in the browser (same as plain `kestrel`)")
+    p_ui.add_argument("--port", type=int, default=8765, help="local port (default: 8765)")
+    p_ui.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    p_ui.set_defaults(func=cmd_ui)
+
     p_live = sub.add_parser("live", help="fly in real time from the browser (keyboard/gamepad)")
     p_live.add_argument("--port", type=int, default=8765, help="local port (default: 8765)")
     p_live.add_argument("--no-browser", action="store_true", help="do not open a browser")
@@ -218,6 +199,8 @@ def main(argv=None):
     p_list.set_defaults(func=cmd_list)
 
     args = parser.parse_args(argv)
+    if args.command is None:                  # plain `kestrel`: open the studio
+        return cmd_ui(args)
     if args.command == "compare" and not (args.set or args.at):
         parser.error("compare needs at least one --set or --at")
     try:
