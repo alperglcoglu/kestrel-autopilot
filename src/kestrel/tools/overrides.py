@@ -6,6 +6,9 @@ Keys:
   fc.outer_div                       outer loops run every N rate-loop ticks (4 -> 250 Hz)
   vehicle.*                          the TRUE vehicle (mass, drag, tau_motor, f_max, ...).
                                      The FC is not told: this creates a model mismatch.
+  sensors.*                          sensor models: sensors.model=ideal|realistic, the
+                                     seed, noise levels, rates, GPS delay (see SensorParams).
+                                     model and seed can only be set from the start.
 
 Vectors are written roll,pitch,yaw (position.*: x,y,z); one value applies to all three.
 """
@@ -15,7 +18,10 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 
 from kestrel.fc.gains import Gains
-from kestrel.sim.params import VehicleParams
+from kestrel.sim.params import SensorParams, VehicleParams
+from kestrel.sim.sensors import MODELS
+
+START_ONLY = ("sensors.model", "sensors.seed")
 
 
 @dataclass(frozen=True)
@@ -26,6 +32,7 @@ class RunConfig:
     vehicle: VehicleParams = VehicleParams()   # true vehicle
     fc_mass: float = VehicleParams().mass      # FC's belief
     fc_outer_div: int = 4
+    sensors: SensorParams = SensorParams()
 
 
 @dataclass(frozen=True)
@@ -36,8 +43,12 @@ class ParamChange:
 
     @property
     def label(self) -> str:
-        v = ",".join(f"{x:g}" for x in self.value) if isinstance(self.value, tuple) \
-            else f"{self.value:g}"
+        if isinstance(self.value, str):
+            v = self.value
+        elif isinstance(self.value, tuple):
+            v = ",".join(f"{x:g}" for x in self.value)
+        else:
+            v = f"{self.value:g}"
         return f"{self.key}={v}"
 
 
@@ -52,10 +63,16 @@ def all_keys(cfg: RunConfig | None = None) -> dict[str, object]:
         value = getattr(cfg.vehicle, f.name)
         if not isinstance(value, np.ndarray):          # scalars only (not the inertia matrix)
             keys[f"vehicle.{f.name}"] = value
+    for f in fields(cfg.sensors):
+        keys[f"sensors.{f.name}"] = getattr(cfg.sensors, f.name)
     return keys
 
 
 def _parse_value(key, text, current):
+    if isinstance(current, str):
+        if key == "sensors.model" and text not in MODELS:
+            raise ValueError(f"{key} must be one of {', '.join(MODELS)}")
+        return text
     try:
         values = [float(v) for v in text.split(",")]
     except ValueError:
@@ -70,8 +87,9 @@ def _parse_value(key, text, current):
     if len(values) != 1:
         raise ValueError(f"{key} takes a single value")
     if isinstance(current, int):
-        if values[0] < 1 or values[0] != int(values[0]):
-            raise ValueError(f"{key} must be a positive integer")
+        lowest = 0 if key == "sensors.seed" else 1
+        if values[0] < lowest or values[0] != int(values[0]):
+            raise ValueError(f"{key} must be an integer >= {lowest}")
         return int(values[0])
     return values[0]
 
@@ -98,6 +116,8 @@ def parse_change(item: str, cfg: RunConfig | None = None) -> ParamChange:
     except ValueError:
         raise ValueError(f"'{item}': '{t_text}' is not a time in seconds") from None
     key, value = parse_assignment(rest, cfg)
+    if key in START_ONLY:
+        raise ValueError(f"{key} can only be set from the start (--set), not in flight")
     return ParamChange(t, key, value)
 
 
@@ -108,6 +128,8 @@ def with_value(cfg: RunConfig, key: str, value) -> RunConfig:
         return replace(cfg, **{f"fc_{name}": value})
     if group == "vehicle":
         return replace(cfg, vehicle=replace(cfg.vehicle, **{name: value}))
+    if group == "sensors":
+        return replace(cfg, sensors=replace(cfg.sensors, **{name: value}))
     loop = getattr(cfg.gains, group)
     return replace(cfg, gains=replace(cfg.gains, **{group: replace(loop, **{name: value})}))
 

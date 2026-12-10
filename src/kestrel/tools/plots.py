@@ -87,3 +87,40 @@ def plot_route(log, fname, title="Route (top view)"):
 def matplotlib_circle(center, radius):
     from matplotlib.patches import Circle
     return Circle(center, radius, fill=False, ls="--", color="0.4", lw=0.8)
+
+
+def plot_sensors(log, fname, title="Sensors vs truth"):
+    """What the FC was given (coloured) against the true value (black), per sensor."""
+    t, deg = log["t"], np.degrees
+    fig = Figure(figsize=(10, 12))
+    ax = fig.subplots(5, 1, sharex=True)
+
+    ax[0].plot(t, deg(log["w"][:, 0]), "k", lw=1, label="true roll rate")
+    ax[0].plot(t, deg(log["gyro"][:, 0]), "C0", lw=0.6, alpha=0.85, label="gyro x (measured)")
+    ax[0].set_ylabel("Roll rate (°/s)")
+
+    ax[1].plot(t, log["accel_true"][:, 2], "k", lw=1, label="true specific force z")
+    ax[1].plot(t, log["accel"][:, 2], "C1", lw=0.6, alpha=0.85, label="accel z (measured)")
+    ax[1].set_ylabel("Accel z (m/s²)")
+
+    ax[2].plot(t, log["pos"][:, 2], "k", lw=1, label="true altitude")
+    ax[2].plot(t, log["baro"], "C2", lw=0.8, alpha=0.85, label="baro (50 Hz)")
+    ax[2].set_ylabel("Altitude (m)")
+
+    ax[3].plot(t, log["pos"][:, 1], "k", lw=1, label="true y")
+    ax[3].step(t, log["gps_pos"][:, 1], "C3", lw=0.8, alpha=0.85, where="post",
+               label="GPS y (10 Hz, late)")
+    ax[3].set_ylabel("y (m)")
+
+    ax[4].plot(t, log["vel"][:, 1], "k", lw=1, label="true vy")
+    ax[4].step(t, log["gps_vel"][:, 1], "C4", lw=0.8, alpha=0.85, where="post", label="GPS vy")
+    ax[4].set_ylabel("vy (m/s)")
+    ax[4].set_xlabel("Time (s)")
+
+    for a in ax:
+        a.grid(alpha=0.3)
+        a.legend(loc="upper left", ncol=2, fontsize=8)
+    fig.suptitle(title)
+    fig.tight_layout()
+    fig.savefig(fname, dpi=120)
+    return fname

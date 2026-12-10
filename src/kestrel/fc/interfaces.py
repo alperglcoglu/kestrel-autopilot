@@ -46,6 +46,12 @@ class SensorData:
     # Attitude quaternion [w, x, y, z] from an external AHRS. It stands in for
     # attitude estimation until roadmap step 6 adds our own estimators.
     ahrs_q: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
+    # When the slower sensors were last measured (s); -1 = no sample yet. gyro/accel
+    # are fresh every tick. The GPS stamp is the measurement time, so with a delayed
+    # receiver it lies behind t: what a driver's "new data" flag + timestamp give you.
+    baro_t: float = 0.0
+    gps_t: float = 0.0
+    mag_t: float = 0.0
 
 
 class Mode(IntEnum):

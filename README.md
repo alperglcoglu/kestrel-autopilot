@@ -55,6 +55,7 @@ uv run kestrel run --set rate.kp=20,20,8 --json      # override from the start, 
 uv run kestrel run --at 4.5:rate.kd=0                # change a parameter in flight at t = 4.5 s
 uv run kestrel run --at 8:vehicle.mass=0.8           # drop a payload; the FC is not told
 uv run kestrel compare --set attitude.kp=8,8,2.8     # default vs variant, side by side
+uv run kestrel run --scenario hover_hold --set sensors.model=realistic   # noisy, late sensors
 ```
 
 Or tune by hand: `uv run kestrel tune` opens a window with sliders for the main gains,
@@ -102,7 +103,11 @@ docs/                  one short write-up per step, references
 
 ## Results
 
-All runs use ideal sensors.
+All runs below use ideal sensors (`sensors.model=ideal`, the default). With
+realistic sensors (`--set sensors.model=realistic`: noise, bias, 50 Hz baro, 10 Hz
+GPS arriving 150 ms late) the same controller does much worse, because there is no
+estimator yet: the hover turns into a 0.9 m oscillation. See
+[docs/06-sensor-models.md](docs/06-sensor-models.md) for which sensor causes what.
 
 `basic_steps` (ATTITUDE mode): take-off to 1 m, roll 15°, pitch −10°, yaw 45°,
 torque kick at 9 s. No position loop, so the vehicle drifts.
@@ -138,7 +143,8 @@ torque kick at 9 s. No position loop, so the vehicle drifts.
 
 Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
 [position control](docs/03-position-control.md),
-[waypoint following](docs/04-waypoint-following.md).
+[waypoint following](docs/04-waypoint-following.md),
+[live mode](docs/05-live-mode.md), [sensor models](docs/06-sensor-models.md).
 
 ## Roadmap
 
@@ -148,7 +154,7 @@ Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
 - [x] 2. Scenario structure and automatic metric report
 - [x] 3. Position control (position P -> velocity PID -> attitude + thrust)
 - [x] 4. Waypoint following, waypoints and setpoint drawn in the viewer
-- [ ] 5. Sensor models: IMU, barometer, GPS, magnetometer
+- [x] 5. Sensor models: IMU, barometer, GPS, magnetometer
 - [ ] 6. Estimation: complementary filter -> Mahony -> EKF
 - [ ] 7. Wind and parameter uncertainty
 - [ ] 8. Robustness: Monte Carlo runs

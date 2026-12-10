@@ -60,8 +60,10 @@ class Environment:
         return f
 
     @staticmethod
-    def apply_ground(pos: np.ndarray, vel: np.ndarray) -> None:
-        """Flat ground at z = 0: the vehicle cannot sink below it (modified in place)."""
+    def apply_ground(pos: np.ndarray, vel: np.ndarray) -> bool:
+        """Flat ground at z = 0: the vehicle cannot sink below it (modified in place).
+        Returns True when the vehicle is in contact with the ground."""
         if pos[2] < 0:
             pos[2] = 0
             vel[2] = max(vel[2], 0)
+        return bool(pos[2] <= 0)

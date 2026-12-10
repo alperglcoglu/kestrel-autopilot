@@ -54,6 +54,10 @@ def cmd_run(args):
     if scenario.mission:
         route = plots.plot_route(log, f"{stem}_xy.png", title=f"Kestrel: {scenario.name}")
         print(f"Route:  {route}")
+    if cfg.sensors.model != "ideal":
+        sens = plots.plot_sensors(log, f"{stem}_sensors.png",
+                                  title=f"Kestrel: {scenario.name}, {cfg.sensors.model} sensors")
+        print(f"Sensors: {sens}")
     data = export_viewer.log_to_viewer_data(log)
     js = export_viewer.write_json(data, f"{stem}_log.json")
     events = sorted(scenario.events() + [(t, f"Set {lbl}") for t, lbl in change_marks])

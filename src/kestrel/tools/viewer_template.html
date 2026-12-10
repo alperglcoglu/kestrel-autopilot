@@ -99,6 +99,7 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
     <div class="btns" role="group" aria-label="Flight mode"><button id="m-position" aria-pressed="true">Position hold <kbd>1</kbd></button><button id="m-angle" aria-pressed="false">Angle <kbd>2</kbd></button></div>
     <div class="sticks" aria-hidden="true"><div class="stick"><i id="st-l"></i><span>yaw · throttle</span></div><div class="stick"><i id="st-r"></i><span>roll · pitch</span></div></div>
     <p class="keys" style="margin-top:14px"><kbd>W</kbd><kbd>S</kbd> climb / descend · <kbd>A</kbd><kbd>D</kbd> turn · <kbd>↑</kbd><kbd>↓</kbd> forward / back · <kbd>←</kbd><kbd>→</kbd> left / right<br>A gamepad works too (left stick: throttle and yaw; right stick: pitch and roll).<br><span id="pad">No gamepad: press a button on it to connect.</span></p>
+    <div class="btns" role="group" aria-label="Sensors"><button id="s-ideal" aria-pressed="true">Ideal sensors</button><button id="s-realistic" aria-pressed="false">Realistic sensors</button></div>
     <div class="btns"><button id="b-gust">Gust from the right <kbd>G</kbd></button><button id="b-kick">Roll kick <kbd>K</kbd></button><button id="b-reset">Restart flight <kbd>R</kbd></button></div>
   </div>
   <div class="card"><h2>Tune while flying</h2>
@@ -426,6 +427,10 @@ function buildKnobs(knobs){
     el.addEventListener('pointerup', () => el.blur());   // give the arrow keys back to flying
   });
 }
+function showSensors(m){
+  $('s-ideal').setAttribute('aria-pressed', String(m === 'ideal'));
+  $('s-realistic').setAttribute('aria-pressed', String(m === 'realistic'));
+}
 function startLive(){
   document.title = 'Kestrel: live flight';
   $('title').textContent = 'Fly it live';
@@ -436,7 +441,7 @@ function startLive(){
   const clear = () => { rows.length = 0; events.length = 0; tPlay = 0; drone.position.set(0, 0, 0);
                         camera.position.set(-1.5, 0.9, 1.7); controls.target.set(0, 0.05, 0); };
   const es = new EventSource(LIVE.stream);
-  const hello = info => { fMax = D.f_max = info.f_max; dtD = 1 / info.hz; liveMode = info.mode; setMode(info.mode); buildKnobs(info.knobs); };
+  const hello = info => { showSensors(info.sensors); fMax = D.f_max = info.f_max; dtD = 1 / info.hz; liveMode = info.mode; setMode(info.mode); buildKnobs(info.knobs); };
   es.addEventListener('hello', e => { clear(); hello(JSON.parse(e.data)); });
   es.addEventListener('reset', e => { clear(); hello(JSON.parse(e.data)); });
   es.addEventListener('event', e => { const v = JSON.parse(e.data); events.push([v.t, v.label]); });
@@ -453,6 +458,8 @@ function startLive(){
   setInterval(sendSticks, 20);
   $('m-position').onclick = () => setMode('position');
   $('m-angle').onclick = () => setMode('angle');
+  $('s-ideal').onclick = () => post('/sensors', {model:'ideal'});
+  $('s-realistic').onclick = () => post('/sensors', {model:'realistic'});
   $('b-gust').onclick = () => post('/disturb', {kind:'gust'});
   $('b-kick').onclick = () => post('/disturb', {kind:'kick'});
   $('b-reset').onclick = () => post('/reset', {});

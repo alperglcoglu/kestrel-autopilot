@@ -17,3 +17,7 @@ Kestrel is built only from publicly available sources.
   "Stabilized/Altitude mode" do with the sticks (Mode 2 stick layout, centre = hold).
 * WHATWG HTML Living Standard, "Server-sent events" and W3C Gamepad API
   (standard gamepad axis mapping), for the live mode page.
+* O. J. Woodman, "An introduction to inertial navigation", University of Cambridge
+  technical report UCAM-CL-TR-696, 2007 (noise density, bias random walk, Allan variance).
+* PX4 SITL / RotorS Gazebo IMU plugin (open source): default IMU noise density, random walk
+  and turn-on bias values used in `SensorParams`.

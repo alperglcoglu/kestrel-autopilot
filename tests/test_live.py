@@ -93,6 +93,8 @@ def test_server_page_and_controls(server):
     status, body = request(server, "POST", "/knob", {"index": 0, "value": 1.0})
     assert status == 200 and json.loads(body)["value"] == 1.0
     assert request(server, "POST", "/disturb", {"kind": "gust"})[0] == 200
+    assert request(server, "POST", "/sensors", {"model": "realistic"})[0] == 200
+    assert request(server, "POST", "/sensors", {"model": "perfect"})[0] == 400
     assert request(server, "POST", "/reset", {})[0] == 200
     assert request(server, "POST", "/nowhere", {})[0] == 404
 
@@ -118,3 +120,15 @@ def test_stream_sends_hello_then_rows(server):
             assert len(json.loads(line[5:])) == 22
     assert events[0] == "hello" and events[1:] == ["row", "row"]
     c.close()
+
+
+def test_sensor_switch_restarts_with_noisy_sensors():
+    sim = LiveSim()
+    sim.step(500)
+    sim.set_sensors("realistic")
+    assert sim.t == 0 and sim.cfg.sensors.model == "realistic"
+    sim.step(2000)
+    assert sim.info()["sensors"] == "realistic"
+    assert abs(sim.sensors.read(sim.quad, sim.t).baro_alt - sim.quad.pos[2]) > 0
+    with pytest.raises(ValueError):
+        sim.set_sensors("perfect")

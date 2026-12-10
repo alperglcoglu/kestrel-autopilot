@@ -75,10 +75,11 @@ class Quadrotor:
         R = q_to_R(self.q)
         acc = (R @ np.array([0, 0, T]) / p.mass - np.array([0, 0, g]) - p.drag * self.vel
                + self.env.disturbance_force(t) / p.mass)
-        self.acc = acc
         self.vel += acc * dt
         self.pos += self.vel * dt
-        self.env.apply_ground(self.pos, self.vel)
+        if self.env.apply_ground(self.pos, self.vel):
+            acc[2] = max(acc[2], 0.0)        # the ground pushes back: no downward acceleration
+        self.acc = acc
 
         # Rotation (body frame): Euler's equation, including the gyroscopic term
         w_dot = np.linalg.solve(p.inertia, tau - np.cross(self.w, p.inertia @ self.w))

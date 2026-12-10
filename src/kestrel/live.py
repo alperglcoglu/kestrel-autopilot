@@ -26,10 +26,10 @@ from kestrel.rotations import q_to_euler
 from kestrel.sim.dynamics import Quadrotor
 from kestrel.sim.environment import Environment, ForcePulse, TorquePulse
 from kestrel.sim.params import VehicleParams
-from kestrel.sim.sensors import IdealSensors
+from kestrel.sim.sensors import MODELS, make_sensors
 from kestrel.simulate import apply_change, fc_config_from
 from kestrel.tools.export_viewer import COLUMNS, TEMPLATE, _js, _num
-from kestrel.tools.overrides import RunConfig
+from kestrel.tools.overrides import RunConfig, with_value
 from kestrel.tools.tune import KNOBS as ALL_KNOBS
 
 # Guidance only acts in MISSION mode, which live mode does not fly.
@@ -53,7 +53,7 @@ class LiveSim:
         self.cfg = config or getattr(self, "cfg", None) or RunConfig()
         self.env = Environment(disturbances=[])
         self.quad = Quadrotor(self.cfg.vehicle, self.env)
-        self.sensors = IdealSensors()
+        self.sensors = make_sensors(self.cfg.sensors)
         nominal = replace(VehicleParams(), inertia=self.cfg.vehicle.inertia)
         self.fc = FlightController(fc_config_from(nominal, self.env, self.cfg.fc_mass),
                                    gains=self.cfg.gains, outer_div=self.cfg.fc_outer_div)
@@ -85,8 +85,14 @@ class LiveSim:
             raise ValueError("value must be a finite number")
         value = min(max(value, knob.vmin), knob.vmax)
         self.cfg = knob.set(self.cfg, value)
-        apply_change(knob.key, self.cfg, self.quad, self.fc)
+        apply_change(knob.key, self.cfg, self.quad, self.fc, self.sensors)
         return knob.get(self.cfg)
+
+    def set_sensors(self, model: str) -> None:
+        """Switch between ideal and realistic sensors; restarts the flight (start-only setting)."""
+        if model not in MODELS:
+            raise ValueError(f"unknown sensor model {model!r}; expected one of {MODELS}")
+        self.reset(with_value(self.cfg, "sensors.model", model))
 
     def disturb(self, kind: str) -> str:
         """Push the vehicle: a sideways gust (to its left) or a roll torque kick."""
@@ -130,7 +136,7 @@ class LiveSim:
     def info(self) -> dict:
         """Static facts and current knob values, sent to a browser when it connects."""
         return {"cols": COLUMNS, "f_max": float(self.cfg.vehicle.f_max), "hz": FRAME_HZ,
-                "mode": self.mode.name.lower(),
+                "mode": self.mode.name.lower(), "sensors": self.cfg.sensors.model,
                 "knobs": [{"label": k.label, "key": k.key, "min": k.vmin, "max": k.vmax,
                            "step": k.step, "value": k.get(self.cfg)} for k in KNOBS]}
 
@@ -302,6 +308,10 @@ def _make_handler(live: LiveServer):
             if path == "/knob":
                 return {"ok": True, "index": int(b["index"]),
                         "value": sim.set_knob(int(b["index"]), b["value"])}
+            if path == "/sensors":
+                sim.set_sensors(str(b["model"]))
+                live.broadcast("reset", sim.info())
+                return {"ok": True}
             if path == "/disturb":
                 label = sim.disturb(str(b["kind"]))
                 live.broadcast("event", {"t": sim.t, "label": label})
