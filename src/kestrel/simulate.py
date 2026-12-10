@@ -24,13 +24,15 @@ LOG_KEYS = ["t", "pos", "pos_sp", "z_sp", "vel", "vel_sp", "wp_idx", "q", "eul",
             "w_sp", "f"]
 # What the FC was given (to compare with the truth above), plus the true specific force.
 SENSOR_KEYS = ["gyro", "accel", "accel_true", "mag", "baro", "gps_pos", "gps_vel"]
+# What the FC's estimator believed (after its update for that tick).
+EST_KEYS = ["est_pos", "est_vel", "est_q", "est_gyro_bias"]
 
 
 def fc_config_from(params: VehicleParams, env: Environment, mass: float) -> FCConfig:
     """The FC's model of the vehicle: geometry from params, mass as the FC believes it."""
     return FCConfig(mass=mass, inertia=params.inertia.copy(),
                     arm_length=params.arm_length, yaw_moment_coeff=params.yaw_moment_coeff,
-                    f_max=params.f_max, gravity=env.gravity)
+                    f_max=params.f_max, gravity=env.gravity, mag_field=env.mag_field.copy())
 
 
 def apply_change(key: str, cfg: RunConfig, quad: Quadrotor, fc: FlightController,
@@ -63,12 +65,12 @@ def run(scenario: Scenario, config: RunConfig | None = None,
     # The FC's geometry model is the nominal vehicle, not the (possibly modified) true one.
     nominal = replace(VehicleParams(), inertia=cfg.vehicle.inertia)
     fc = FlightController(fc_config_from(nominal, env, cfg.fc_mass), gains=cfg.gains,
-                          outer_div=cfg.fc_outer_div)
+                          outer_div=cfg.fc_outer_div, estimator=cfg.fc_estimator)
     if scenario.mission:
         fc.load_mission(scenario.mission)
     pending = sorted(changes, key=lambda c: c.t)
 
-    log = {k: [] for k in LOG_KEYS + SENSOR_KEYS}
+    log = {k: [] for k in LOG_KEYS + SENSOR_KEYS + EST_KEYS}
     for k in range(int(round(scenario.duration / dt))):
         t = k * dt
         while pending and pending[0].t <= t + 1e-9:
@@ -87,6 +89,17 @@ def run(scenario: Scenario, config: RunConfig | None = None,
         log["baro"].append(meas.baro_alt)
         log["gps_pos"].append(meas.gps_pos)
         log["gps_vel"].append(meas.gps_vel)
+        est = fc.estimator.est
+        log["est_pos"].append(est.position.copy())
+        log["est_vel"].append(est.velocity.copy())
+        log["est_q"].append(est.attitude.copy())
+        log["est_gyro_bias"].append(est.gyro_bias.copy())
+        # the truth at the same instant (before the step), for estimation errors
+        log.setdefault("true_pos", []).append(quad.pos.copy())
+        log.setdefault("true_vel", []).append(quad.vel.copy())
+        log.setdefault("true_q", []).append(quad.q.copy())
+        if hasattr(sensors, "gyro_bias"):
+            log.setdefault("true_gyro_bias", []).append(sensors.gyro_bias.copy())
         quad.step(cmd.thrust, dt, t)
 
         log["t"].append(t)
@@ -116,4 +129,5 @@ def run(scenario: Scenario, config: RunConfig | None = None,
     out["waypoints"] = np.array(scenario.mission, dtype=float).reshape(-1, 3)
     out["acceptance_radius"] = cfg.gains.guidance.acceptance_radius
     out["sensor_model"] = cfg.sensors.model
+    out["estimator"] = cfg.fc_estimator
     return out

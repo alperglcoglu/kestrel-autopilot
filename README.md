@@ -56,6 +56,7 @@ uv run kestrel run --at 4.5:rate.kd=0                # change a parameter in fli
 uv run kestrel run --at 8:vehicle.mass=0.8           # drop a payload; the FC is not told
 uv run kestrel compare --set attitude.kp=8,8,2.8     # default vs variant, side by side
 uv run kestrel run --scenario hover_hold --set sensors.model=realistic   # noisy, late sensors
+uv run kestrel estimators --scenario square_route    # every estimator, realistic sensors
 ```
 
 Or tune by hand: `uv run kestrel tune` opens a window with sliders for the main gains,
@@ -84,7 +85,8 @@ src/kestrel/
   cli.py               `kestrel run ...`
   sim/                 the world: dynamics, environment, sensors, vehicle params
   fc/                  flight controller: interfaces, gains, estimator, control, mixer,
-                       guidance (waypoints), manual (sticks -> setpoint), scheduler
+                       guidance (waypoints), manual (sticks -> setpoint), estimator
+                       (complementary, Mahony, nav filter), ekf, scheduler
   scenarios/           Scenario structure + scenarios (basic_steps, hover_hold, ...)
   tools/               metrics, parameter overrides, plots, viewer export (+ viewer_template.html)
 tests/                 regression, architecture and export tests
@@ -106,8 +108,20 @@ docs/                  one short write-up per step, references
 All runs below use ideal sensors (`sensors.model=ideal`, the default). With
 realistic sensors (`--set sensors.model=realistic`: noise, bias, 50 Hz baro, 10 Hz
 GPS arriving 150 ms late) the same controller does much worse, because there is no
-estimator yet: the hover turns into a 0.9 m oscillation. See
+estimator: the hover turns into a 0.9 m oscillation. See
 [docs/06-sensor-models.md](docs/06-sensor-models.md) for which sensor causes what.
+With the EKF (`--set fc.estimator=ekf`) it flies well again:
+
+| realistic sensors | square_route lap | max cross-track | hover_hold gust max / final |
+|---|---|---|---|
+| raw sensors (`ideal` estimator) | not completed | 94.1 cm | 106.7 / 33.9 cm |
+| complementary filter | 9.33 s | 83.7 cm | 61.6 / 34.0 cm |
+| Mahony filter | not completed | 88.3 cm | 61.6 / 36.1 cm |
+| **EKF** | **8.35 s** | **10.8 cm** | **25.6 / 8.1 cm** |
+
+(Seed 1; other noise draws give 23–24 cm cross-track for the EKF.) Why the simple
+filters struggle on a multirotor (the accelerometer does not measure
+gravity in flight) is in [docs/07-estimation.md](docs/07-estimation.md).
 
 `basic_steps` (ATTITUDE mode): take-off to 1 m, roll 15°, pitch −10°, yaw 45°,
 torque kick at 9 s. No position loop, so the vehicle drifts.
@@ -144,7 +158,8 @@ torque kick at 9 s. No position loop, so the vehicle drifts.
 Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
 [position control](docs/03-position-control.md),
 [waypoint following](docs/04-waypoint-following.md),
-[live mode](docs/05-live-mode.md), [sensor models](docs/06-sensor-models.md).
+[live mode](docs/05-live-mode.md), [sensor models](docs/06-sensor-models.md),
+[estimation](docs/07-estimation.md).
 
 ## Roadmap
 
@@ -155,7 +170,7 @@ Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
 - [x] 3. Position control (position P -> velocity PID -> attitude + thrust)
 - [x] 4. Waypoint following, waypoints and setpoint drawn in the viewer
 - [x] 5. Sensor models: IMU, barometer, GPS, magnetometer
-- [ ] 6. Estimation: complementary filter -> Mahony -> EKF
+- [x] 6. Estimation: complementary filter -> Mahony -> EKF
 - [ ] 7. Wind and parameter uncertainty
 - [ ] 8. Robustness: Monte Carlo runs
 - [ ] 9. Mixer saturation handling (yaw de-prioritisation / airmode-like)

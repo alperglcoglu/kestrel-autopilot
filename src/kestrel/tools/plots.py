@@ -124,3 +124,40 @@ def plot_sensors(log, fname, title="Sensors vs truth"):
     fig.tight_layout()
     fig.savefig(fname, dpi=120)
     return fname
+
+
+def _att_err(log):
+    from kestrel.rotations import q_to_euler
+    est = np.array([q_to_euler(q) for q in log["est_q"]])
+    true = np.array([q_to_euler(q) for q in log["true_q"]])
+    err = np.degrees(est - true)
+    err[:, 2] = (err[:, 2] + 180) % 360 - 180
+    return err
+
+
+def plot_estimators(logs: dict, fname, title="Estimate minus truth"):
+    """Estimation errors over time, one line per estimator (logs: {name: log})."""
+    fig = Figure(figsize=(10, 12))
+    ax = fig.subplots(5, 1, sharex=True)
+    for k, (name, log) in enumerate(logs.items()):
+        t, c = log["t"], f"C{k}"
+        err = _att_err(log)
+        for i in range(3):
+            ax[i].plot(t, err[:, i], c, lw=0.8, label=name)
+        ax[3].plot(t, np.linalg.norm(log["est_pos"] - log["true_pos"], axis=1) * 100, c, lw=0.8,
+                   label=name)
+        if "true_gyro_bias" in log:
+            e = np.degrees(np.linalg.norm(log["est_gyro_bias"] - log["true_gyro_bias"], axis=1))
+            ax[4].plot(t, e, c, lw=0.8, label=name)
+    for i, n in enumerate(("Roll", "Pitch", "Yaw")):
+        ax[i].set_ylabel(f"{n} error (°)")
+    ax[3].set_ylabel("Position error (cm)")
+    ax[4].set_ylabel("Gyro bias error (°/s)")
+    ax[4].set_xlabel("Time (s)")
+    for a in ax:
+        a.grid(alpha=0.3)
+        a.legend(loc="upper right", ncol=4, fontsize=8)
+    fig.suptitle(title)
+    fig.tight_layout()
+    fig.savefig(fname, dpi=120)
+    return fname

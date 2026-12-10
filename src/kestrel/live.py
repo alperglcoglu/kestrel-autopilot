@@ -56,7 +56,8 @@ class LiveSim:
         self.sensors = make_sensors(self.cfg.sensors)
         nominal = replace(VehicleParams(), inertia=self.cfg.vehicle.inertia)
         self.fc = FlightController(fc_config_from(nominal, self.env, self.cfg.fc_mass),
-                                   gains=self.cfg.gains, outer_div=self.cfg.fc_outer_div)
+                                   gains=self.cfg.gains, outer_div=self.cfg.fc_outer_div,
+                                   estimator=self.cfg.fc_estimator)
         self.sticks = Sticks()
         self.mode = ManualMode.POSITION
         self.t = 0.0

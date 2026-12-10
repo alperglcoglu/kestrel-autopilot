@@ -8,6 +8,7 @@ import pytest
 
 from kestrel.live import KNOBS, LiveServer, LiveSim
 from kestrel.tools.export_viewer import COLUMNS
+from kestrel.tools.overrides import RunConfig
 
 
 def test_takes_off_and_holds():
@@ -132,3 +133,10 @@ def test_sensor_switch_restarts_with_noisy_sensors():
     assert abs(sim.sensors.read(sim.quad, sim.t).baro_alt - sim.quad.pos[2]) > 0
     with pytest.raises(ValueError):
         sim.set_sensors("perfect")
+
+
+def test_live_flies_on_the_ekf_with_realistic_sensors():
+    from kestrel.tools.overrides import apply_overrides
+    sim = LiveSim(apply_overrides(RunConfig(), ["sensors.model=realistic", "fc.estimator=ekf"]))
+    sim.step(6000)
+    assert abs(sim.quad.pos[2] - 1.0) < 0.2 and np.hypot(*sim.quad.pos[:2]) < 0.3

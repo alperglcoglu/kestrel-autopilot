@@ -61,9 +61,43 @@ class GuidanceParams:
 
 
 @dataclass(frozen=True)
+class EstimatorParams:
+    """Tuning of the estimators (fc.estimator chooses which one runs).
+
+    The EKF noise values start from the sensor datasheet numbers: what you would
+    know about a real IMU, baro and GPS. The FC does not read the simulator's values.
+    """
+
+    # complementary attitude filter: below cf_tau trust the gyro, above it accel + mag
+    cf_tau: float = 1.0                     # s
+    # Mahony filter
+    mahony_kp: float = 1.0                  # 1/s, attitude correction
+    mahony_ki: float = 0.05                 # 1/s^2, gyro bias learning
+    # Both: remove the vehicle's own acceleration (from GPS velocity) from the accelerometer
+    # before using it as "down". 1 = on, 0 = off (the plain textbook filters).
+    acc_comp: float = 1.0
+    acc_comp_tau: float = 0.2               # s, low-pass on the GPS-derived acceleration
+    # position / velocity complementary filter (used with complementary and Mahony)
+    nav_w_xy: float = 1.0                   # rad/s, bandwidth of the GPS position correction
+    nav_w_z: float = 2.0                    # rad/s, bandwidth of the baro correction
+    nav_vel_gain: float = 2.0               # 1/s, GPS velocity correction
+    # EKF: process noise (densities) and measurement noise (1 sigma)
+    ekf_gyro_noise: float = 3.4e-4          # rad/s/sqrt(Hz)
+    ekf_accel_noise: float = 4.0e-2         # m/s^2/sqrt(Hz), 10x datasheet: model errors
+    ekf_gyro_bias_rw: float = 4.0e-5        # rad/s^2/sqrt(Hz)
+    ekf_accel_bias_rw: float = 6.0e-3       # m/s^3/sqrt(Hz)
+    ekf_gps_pos_noise_xy: float = 0.3       # m
+    ekf_gps_pos_noise_z: float = 0.5        # m
+    ekf_gps_vel_noise: float = 0.1          # m/s
+    ekf_baro_noise: float = 0.1             # m
+    ekf_mag_yaw_noise: float = 0.05         # rad
+
+
+@dataclass(frozen=True)
 class Gains:
     rate: RateGains = field(default_factory=RateGains)
     attitude: AttitudeGains = field(default_factory=AttitudeGains)
     altitude: AltitudeGains = field(default_factory=AltitudeGains)
     position: PositionGains = field(default_factory=PositionGains)
     guidance: GuidanceParams = field(default_factory=GuidanceParams)
+    estimator: EstimatorParams = field(default_factory=EstimatorParams)

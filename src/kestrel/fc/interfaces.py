@@ -32,6 +32,9 @@ class FCConfig:
     yaw_moment_coeff: float = 0.016         # m
     f_max: float = 6.0                      # N per motor
     gravity: float = 9.81                   # m/s^2
+    # Local Earth magnetic field, world frame (gauss), as a world magnetic model would
+    # give it for the flying site. Needed to turn a magnetometer reading into a heading.
+    mag_field: np.ndarray = field(default_factory=lambda: np.array([0.2, 0.0, -0.45]))
 
 
 @dataclass
@@ -43,8 +46,9 @@ class SensorData:
     baro_alt: float = 0.0                   # altitude above ground (m)
     gps_pos: np.ndarray = _vec(3)           # world position (m)
     gps_vel: np.ndarray = _vec(3)           # world velocity (m/s)
-    # Attitude quaternion [w, x, y, z] from an external AHRS. It stands in for
-    # attitude estimation until roadmap step 6 adds our own estimators.
+    # The TRUE attitude [w, x, y, z]. Only the "ideal" reference estimator reads it,
+    # to fly on perfect knowledge for comparison; real estimators never touch it, and
+    # on hardware it does not exist.
     ahrs_q: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0, 0.0]))
     # When the slower sensors were last measured (s); -1 = no sample yet. gyro/accel
     # are fresh every tick. The GPS stamp is the measurement time, so with a delayed

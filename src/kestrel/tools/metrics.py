@@ -52,6 +52,35 @@ class MissionResult:
     rms_cross_track: float      # m
 
 
+@dataclass
+class EstimationResult:
+    """How far the FC's estimate was from the truth over the whole run."""
+
+    att_rms: tuple              # deg, roll / pitch / yaw
+    att_max: tuple              # deg
+    pos_rms: float              # m, norm of the 3D error
+    vel_rms: float              # m/s
+    gyro_bias_err: float        # deg/s, norm of the error at the end (nan if unknown)
+
+
+def estimation_metrics(log) -> EstimationResult:
+    from kestrel.rotations import q_to_euler
+    est = np.array([q_to_euler(q) for q in log["est_q"]])
+    true = np.array([q_to_euler(q) for q in log["true_q"]])
+    err = np.degrees(est - true)
+    err[:, 2] = (err[:, 2] + 180) % 360 - 180
+    pos = np.linalg.norm(log["est_pos"] - log["true_pos"], axis=1)
+    vel = np.linalg.norm(log["est_vel"] - log["true_vel"], axis=1)
+    bias = np.nan
+    if "true_gyro_bias" in log:
+        bias = float(np.degrees(np.linalg.norm(log["est_gyro_bias"][-1]
+                                               - log["true_gyro_bias"][-1])))
+    return EstimationResult(tuple(np.sqrt((err ** 2).mean(axis=0)).round(4).tolist()),
+                            tuple(np.abs(err).max(axis=0).round(4).tolist()),
+                            float(np.sqrt((pos ** 2).mean())), float(np.sqrt((vel ** 2).mean())),
+                            bias)
+
+
 def _distance_to_polyline(p, pts):
     """Distance from each row of p to the polyline through pts."""
     best = np.full(len(p), np.inf)
@@ -133,6 +162,10 @@ def evaluate(scenario, log) -> dict:
         s0, s1 = float(sp[max(i0 - 1, 0)]), float(sp[i0])
         rise, os_, settle, rms = step_response(t, y, s0, s1, c.t0, c.t1)
         results[c.name] = StepResult(s0, s1, unit, rise, os_, settle, rms, c.t1 - c.t0)
+    # with ideal sensors and the ideal estimator the estimate is the truth: nothing to show
+    if "est_q" in log and (log.get("estimator", "ideal"), log.get("sensor_model", "ideal")) \
+            != ("ideal", "ideal"):
+        results["Estimation"] = estimation_metrics(log)
     return results
 
 
@@ -150,6 +183,7 @@ def format_report(results: dict) -> str:
     steps = {n: r for n, r in results.items() if isinstance(r, StepResult)}
     holds = {n: r for n, r in results.items() if isinstance(r, HoldResult)}
     missions = {n: r for n, r in results.items() if isinstance(r, MissionResult)}
+    estim = {n: r for n, r in results.items() if isinstance(r, EstimationResult)}
     out = []
     if missions:
         lines = ["| Mission | Completed | Lap time | Arrivals (s) | Max cross-track "
@@ -168,7 +202,21 @@ def format_report(results: dict) -> str:
             lines.append(f"| {name} | {r.max_error * 100:.1f} cm | {r.rms_error * 100:.1f} cm "
                          f"| {r.final_error * 100:.2f} cm |")
         out.append("\n".join(lines))
+    for r in estim.values():
+        out.append(_estimation_table({"estimate": r}))
     return "\n\n".join(out)
+
+
+def _estimation_table(results: dict) -> str:
+    """One row per estimator (or run): estimate minus truth."""
+    lines = ["| Estimate error | Attitude RMS r / p / y | Attitude max r / p / y | Position RMS "
+             "| Velocity RMS | Gyro bias at end |", "|---|---|---|---|---|---|"]
+    for name, r in results.items():
+        bias = "—" if np.isnan(r.gyro_bias_err) else f"{r.gyro_bias_err:.3f} °/s"
+        lines.append(f"| {name} | {' / '.join(f'{v:.2f}' for v in r.att_rms)} ° "
+                     f"| {' / '.join(f'{v:.1f}' for v in r.att_max)} ° | {r.pos_rms * 100:.1f} cm "
+                     f"| {r.vel_rms * 100:.1f} cm/s | {bias} |")
+    return "\n".join(lines)
 
 
 def _step_table(results: dict[str, StepResult]) -> str:
@@ -187,6 +235,8 @@ def format_comparison(base: dict[str, StepResult], other: dict[str, StepResult],
     a, b = labels
     lines = [f"| Check | Metric | {a} | {b} | Δ |", "|---|---|---|---|---|"]
     for name in base:
+        if isinstance(base[name], EstimationResult) or name not in other:
+            continue
         r0, r1 = base[name], other[name]
         if isinstance(r0, MissionResult):
             rows = [("Lap time", r0.lap_time, r1.lap_time, "s", 2),
@@ -222,6 +272,10 @@ def format_comparison(base: dict[str, StepResult], other: dict[str, StepResult],
             d = v1 - v0
             dtxt = "—" if np.isnan(d) else f"{d:+.{nd}f}"
             lines.append(f"| {name if i == 0 else ''} | {metric} | {f(v0)} | {f(v1)} | {dtxt} |")
+    est = {lbl: r["Estimation"] for lbl, r in zip(labels, (base, other), strict=True)
+           if "Estimation" in r}
+    if est:
+        lines += ["", _estimation_table(est)]
     return "\n".join(lines)
 
 
@@ -230,3 +284,28 @@ def to_dict(results: dict) -> dict:
     def clean(d):
         return {k: (None if isinstance(v, float) and np.isnan(v) else v) for k, v in d.items()}
     return {name: clean(asdict(r)) for name, r in results.items()}
+
+
+def format_flight_table(results: dict[str, dict]) -> str:
+    """The scenario checks side by side for several runs ({run name: evaluate() result})."""
+    names = list(results)
+    first = results[names[0]]
+
+    def lap(r):
+        return "not done" if np.isnan(r.lap_time) else f"{r.lap_time:.2f} s"
+
+    rows = {
+        StepResult: [("Overshoot", lambda r: _pct(r.overshoot)),
+                     ("Settling", lambda r: _ms(r.settling, r.window))],
+        HoldResult: [("Max error", lambda r: f"{r.max_error * 100:.1f} cm"),
+                     ("Final error", lambda r: f"{r.final_error * 100:.1f} cm")],
+        MissionResult: [("Lap time", lap),
+                        ("Max cross-track", lambda r: f"{r.max_cross_track * 100:.1f} cm")],
+    }
+    lines = ["| Check | Metric | " + " | ".join(names) + " |",
+             "|---|---|" + "---|" * len(names)]
+    for check, r0 in first.items():
+        for i, (metric, fmt) in enumerate(rows.get(type(r0), [])):
+            cells = " | ".join(fmt(results[n][check]) for n in names)
+            lines.append(f"| {check if i == 0 else ''} | {metric} | {cells} |")
+    return "\n".join(lines)

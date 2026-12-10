@@ -12,7 +12,7 @@ from kestrel.fc.control import (
     PositionController,
     RateController,
 )
-from kestrel.fc.estimator import IdealEstimator
+from kestrel.fc.estimator import make_estimator
 from kestrel.fc.gains import Gains
 from kestrel.fc.guidance import WaypointFollower
 from kestrel.fc.interfaces import FCConfig, Mode, MotorCommand, SensorData, Setpoint
@@ -22,10 +22,11 @@ from kestrel.rotations import euler_to_q
 
 
 class FlightController:
-    def __init__(self, cfg: FCConfig, gains: Gains | None = None, outer_div: int = 4):
+    def __init__(self, cfg: FCConfig, gains: Gains | None = None, outer_div: int = 4,
+                 estimator: str = "ideal"):
         gains = gains or Gains()
         self.outer_div = outer_div
-        self.estimator = IdealEstimator()
+        self.estimator = make_estimator(estimator, cfg, gains.estimator)
         self.rate_ctrl = RateController(cfg, gains.rate)
         self.att_ctrl = AttitudeController(gains.attitude)
         self.alt_ctrl = AltitudeController(cfg, gains.altitude)
@@ -48,6 +49,7 @@ class FlightController:
         self.alt_ctrl.set_gains(gains.altitude)
         self.pos_ctrl.set_gains(gains.position)
         self.guidance.set_params(gains.guidance)
+        self.estimator.set_params(gains.estimator)
 
     def load_mission(self, waypoints) -> None:
         """Upload a waypoint list (as a ground station would before take-off)."""

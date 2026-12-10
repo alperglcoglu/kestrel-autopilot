@@ -5,6 +5,7 @@
     kestrel list
     kestrel tune --scenario basic_steps       (interactive sliders, needs a desktop)
     kestrel live [--port 8765] [--no-browser] (fly in real time from the browser)
+    kestrel estimators --scenario hover_hold  (every estimator with realistic sensors)
 
 --set applies from the start of the flight, --at at time T (seconds) in flight.
 """
@@ -58,6 +59,10 @@ def cmd_run(args):
         sens = plots.plot_sensors(log, f"{stem}_sensors.png",
                                   title=f"Kestrel: {scenario.name}, {cfg.sensors.model} sensors")
         print(f"Sensors: {sens}")
+    if cfg.fc_estimator != "ideal" or cfg.sensors.model != "ideal":
+        est = plots.plot_estimators({cfg.fc_estimator: log}, f"{stem}_estimation.png",
+                                    title=f"Kestrel: {scenario.name}, estimate minus truth")
+        print(f"Estimation: {est}")
     data = export_viewer.log_to_viewer_data(log)
     js = export_viewer.write_json(data, f"{stem}_log.json")
     events = sorted(scenario.events() + [(t, f"Set {lbl}") for t, lbl in change_marks])
@@ -79,6 +84,34 @@ def cmd_compare(args):
     variant = metrics.evaluate(scenario, simulate.run(scenario, cfg, changes))
     print(f"Scenario: {scenario.name}\nVariant: {_describe(args)}\n")
     print(metrics.format_comparison(base, variant, labels=("default", "variant")))
+    return 0
+
+
+def cmd_estimators(args):
+    from dataclasses import replace
+
+    from kestrel.fc.estimator import ESTIMATORS
+
+    scenario = SCENARIOS[args.scenario]
+    cfg, changes = _config(args)
+    if not any(i.startswith("sensors.model=") for i in (args.set or [])):
+        cfg = replace(cfg, sensors=replace(cfg.sensors, model="realistic"))
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    logs, results = {}, {}
+    for name in ESTIMATORS:
+        logs[name] = simulate.run(scenario, replace(cfg, fc_estimator=name), changes)
+        results[name] = metrics.evaluate(scenario, logs[name])
+    print(f"Scenario: {scenario.name}, {cfg.sensors.model} sensors, seed {cfg.sensors.seed}")
+    print("('ideal' reads the true attitude and the raw position sensors: a reference.)\n")
+    print(metrics._estimation_table({n: r["Estimation"] for n, r in results.items()}))
+    print()
+    print(metrics.format_flight_table(results))
+    png = plots.plot_estimators({n: lg for n, lg in logs.items() if n != "ideal"},
+                                out / f"{scenario.name}_estimators.png",
+                                title=f"Kestrel: {scenario.name}, estimate minus truth "
+                                      f"({cfg.sensors.model} sensors)")
+    print(f"\nPlot: {png}")
     return 0
 
 
@@ -174,6 +207,12 @@ def main(argv=None):
     p_live.add_argument("--set", action="append", metavar="KEY=VALUE",
                         help="start with this parameter changed (repeatable)")
     p_live.set_defaults(func=cmd_live)
+
+    p_est = sub.add_parser("estimators",
+                           help="fly a scenario with every estimator and compare them")
+    scenario_args(p_est)
+    p_est.add_argument("--out", default="out", help="output directory (default: out)")
+    p_est.set_defaults(func=cmd_estimators)
 
     p_list = sub.add_parser("list", help="list scenarios and tunable parameters")
     p_list.set_defaults(func=cmd_list)

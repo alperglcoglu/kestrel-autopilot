@@ -21,3 +21,10 @@ Kestrel is built only from publicly available sources.
   technical report UCAM-CL-TR-696, 2007 (noise density, bias random walk, Allan variance).
 * PX4 SITL / RotorS Gazebo IMU plugin (open source): default IMU noise density, random walk
   and turn-on bias values used in `SensorParams`.
+* R. Mahony, T. Hamel, J.-M. Pflimlin, "Nonlinear Complementary Filters on the Special
+  Orthogonal Group", *IEEE Transactions on Automatic Control*, 53(5), 2008.
+* R. Leishman, J. Macdonald, R. Beard, T. McLain, "Quadrotors and Accelerometers: State
+  Estimation with an Improved Dynamic Model", *IEEE Control Systems Magazine*, 34(1), 2014
+  (why a multirotor's accelerometer does not measure its tilt).
+* PX4 Autopilot (open source): `attitude_estimator_q` (accelerometer compensation with GPS
+  velocity) and EKF2 documentation (delayed-measurement fusion).

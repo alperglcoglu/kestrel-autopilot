@@ -4,6 +4,8 @@ Keys:
   rate.* / attitude.* / altitude.*   controller gains (see kestrel.fc.gains)
   fc.mass                            mass the flight controller believes in (kg)
   fc.outer_div                       outer loops run every N rate-loop ticks (4 -> 250 Hz)
+  fc.estimator                       ideal | complementary | mahony | ekf (from the start only)
+  estimator.*                        estimator tuning (see kestrel.fc.gains.EstimatorParams)
   vehicle.*                          the TRUE vehicle (mass, drag, tau_motor, f_max, ...).
                                      The FC is not told: this creates a model mismatch.
   sensors.*                          sensor models: sensors.model=ideal|realistic, the
@@ -17,11 +19,13 @@ from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
+from kestrel.fc.estimator import ESTIMATORS
 from kestrel.fc.gains import Gains
 from kestrel.sim.params import SensorParams, VehicleParams
 from kestrel.sim.sensors import MODELS
 
-START_ONLY = ("sensors.model", "sensors.seed")
+START_ONLY = ("sensors.model", "sensors.seed", "fc.estimator")
+CHOICES = {"sensors.model": MODELS, "fc.estimator": ESTIMATORS}
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,7 @@ class RunConfig:
     vehicle: VehicleParams = VehicleParams()   # true vehicle
     fc_mass: float = VehicleParams().mass      # FC's belief
     fc_outer_div: int = 4
+    fc_estimator: str = "ideal"
     sensors: SensorParams = SensorParams()
 
 
@@ -59,6 +64,7 @@ def all_keys(cfg: RunConfig | None = None) -> dict[str, object]:
             for loop in fields(cfg.gains) for f in fields(getattr(cfg.gains, loop.name))}
     keys["fc.mass"] = cfg.fc_mass
     keys["fc.outer_div"] = cfg.fc_outer_div
+    keys["fc.estimator"] = cfg.fc_estimator
     for f in fields(cfg.vehicle):
         value = getattr(cfg.vehicle, f.name)
         if not isinstance(value, np.ndarray):          # scalars only (not the inertia matrix)
@@ -70,8 +76,8 @@ def all_keys(cfg: RunConfig | None = None) -> dict[str, object]:
 
 def _parse_value(key, text, current):
     if isinstance(current, str):
-        if key == "sensors.model" and text not in MODELS:
-            raise ValueError(f"{key} must be one of {', '.join(MODELS)}")
+        if key in CHOICES and text not in CHOICES[key]:
+            raise ValueError(f"{key} must be one of {', '.join(CHOICES[key])}")
         return text
     try:
         values = [float(v) for v in text.split(",")]

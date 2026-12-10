@@ -89,3 +89,22 @@ def attitude_from_thrust(b3, yaw):
     b2 /= np.linalg.norm(b2)
     b1 = np.cross(b2, b3)
     return R_to_q(np.column_stack((b1, b2, b3)))
+
+
+def q_exp(v):
+    """Quaternion of a rotation vector v (axis * angle, rad): the exponential map."""
+    angle = float(np.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]))
+    if angle < 1e-12:
+        return np.array([1.0, 0.5 * v[0], 0.5 * v[1], 0.5 * v[2]])
+    s = np.sin(angle / 2) / angle
+    return np.array([np.cos(angle / 2), s * v[0], s * v[1], s * v[2]])
+
+
+def skew(v):
+    """Matrix [v]x such that skew(v) @ u = v x u."""
+    return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
+
+
+def wrap_pi(a):
+    """Angle wrapped to [-pi, pi)."""
+    return (a + np.pi) % (2 * np.pi) - np.pi
