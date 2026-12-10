@@ -26,3 +26,15 @@ def test_fc_does_not_import_sim():
         or mod.startswith(("kestrel.simulate", "kestrel.scenarios", "kestrel.tools"))
     ]
     assert offenders == []
+
+
+def test_student_code_does_not_import_the_simulator():
+    import kestrel.student
+    student = Path(kestrel.student.__file__).parent
+    offenders = [
+        f"{py.name}: {mod}"
+        for py in sorted(student.rglob("*.py"))
+        for mod in imported_modules(py)
+        if mod.startswith(("kestrel.sim", "kestrel.lab", "kestrel.scenarios", "kestrel.tools"))
+    ]
+    assert offenders == []

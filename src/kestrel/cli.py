@@ -7,6 +7,7 @@
     kestrel tune --scenario basic_steps       (interactive sliders, needs a desktop)
     kestrel live [--port 8765] [--no-browser] (fly in real time from the browser)
     kestrel estimators --scenario hover_hold  (every estimator with realistic sensors)
+    kestrel lab altitude [--fc mine|ref|both] [--noise]   (grade your own controller)
 
 --set applies from the start of the flight, --at at time T (seconds) in flight.
 """
@@ -150,6 +151,37 @@ def cmd_live(args):
                   args.no_browser, "live")
 
 
+def cmd_lab(args):
+    import importlib
+
+    from kestrel.lab import altitude
+    from kestrel.lab.reference import RefAltitudeController
+    from kestrel.sim.params import VehicleParams
+
+    v = VehicleParams()
+    known = dict(mass=v.mass, g=altitude.G, max_thrust=4 * v.f_max)
+
+    def mine():
+        # reload, so an edited file is picked up without restarting anything
+        mod = importlib.reload(importlib.import_module("kestrel.student.altitude"))
+        return mod.AltitudeController(**known)
+
+    makers = {"mine": mine, "ref": lambda: RefAltitudeController(**known)}
+    names = ["mine", "ref"] if args.fc == "both" else [args.fc]
+    logs = {}
+    for name in names:
+        logs[name] = altitude.run(makers[name](), noise=args.noise)
+        print(f"\n{'your controller' if name == 'mine' else 'reference controller'}"
+              f"{' (noisy measurements)' if args.noise else ''}:")
+        print(altitude.format_grade(altitude.grade(logs[name])))
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    fname = out / "lab_altitude.png"
+    altitude.plot(logs, fname)
+    print(f"\nplot: {fname}")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kestrel", description="Kestrel quadrotor simulator")
     parser.add_argument("--port", type=int, default=8765, help="studio port (default: 8765)")
@@ -194,6 +226,15 @@ def main(argv=None):
     scenario_args(p_est)
     p_est.add_argument("--out", default="out", help="output directory (default: out)")
     p_est.set_defaults(func=cmd_estimators)
+
+    p_lab = sub.add_parser("lab", help="training labs: write your own controller in "
+                                       "src/kestrel/student/ and grade it")
+    p_lab.add_argument("name", choices=["altitude"], help="which lab")
+    p_lab.add_argument("--fc", choices=["mine", "ref", "both"], default="mine",
+                       help="whose controller flies: yours (default), the reference, or both")
+    p_lab.add_argument("--noise", action="store_true", help="noisy altitude and velocity")
+    p_lab.add_argument("--out", default="out", help="output directory (default: out)")
+    p_lab.set_defaults(func=cmd_lab)
 
     p_list = sub.add_parser("list", help="list scenarios and tunable parameters")
     p_list.set_defaults(func=cmd_list)

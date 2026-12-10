@@ -98,6 +98,8 @@ src/kestrel/
   app.py               local web server: the studio (`kestrel`) and live flight
   jobs.py              run / compare / estimators jobs, shared by the CLI and the studio
   live.py              the real-time simulation behind live flight
+  lab/                 training worlds, graders and reference solutions
+  student/             your own controller code for the labs
   cli.py               `kestrel run ...`
   sim/                 the world: dynamics, environment, sensors, vehicle params
   fc/                  flight controller: interfaces, gains, estimator, control, mixer,
@@ -193,6 +195,8 @@ Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
 - [ ] 9. Mixer saturation handling (yaw de-prioritisation / airmode-like)
 - [x] Optional, any time after step 4: live mode (real-time sim in the browser, fly with keyboard / gamepad, tune while flying)
 - [x] Optional: the studio, every parameter and experiment in the browser (`uv run kestrel`)
+- [ ] Labs: write your own controller in simplified worlds ([docs/09-labs.md](docs/09-labs.md))
+  - [x] Lab 1 world, grader and reference: altitude only (`uv run kestrel lab altitude`)
 
 **Phase 2: upper layers**
 
