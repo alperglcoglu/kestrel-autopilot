@@ -28,8 +28,8 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
 .top p{margin:0;color:var(--mute);max-width:62ch}
 </style>
 <header class="band top" style="padding-bottom:14px">
-  <h1>Watch the flight</h1>
-  <p>A Kestrel simulation run, replayed in 3D. Drag to orbit, scroll to zoom.</p>
+  <h1 id="title">Watch the flight</h1>
+  <p id="subtitle">A Kestrel simulation run, replayed in 3D. Drag to orbit, scroll to zoom.</p>
 </header>
 
 <style>
@@ -51,6 +51,7 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
 </section>
 
 <style>
+.ctl[hidden]{display:none}
 .ctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:14px max(4vw,16px) 0}
 .ctl button,.ctl select,.ctl label.f{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 16px Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .ctl button.main{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:110px;justify-content:center}
@@ -61,7 +62,7 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
 .marks{position:absolute;left:8px;right:8px;top:-2px;height:10px;pointer-events:none}
 .marks span{position:absolute;width:2px;height:10px;background:var(--acc);border-radius:1px}
 </style>
-<div class="ctl">
+<div class="ctl" id="replay-ctl">
   <button class="main" id="play">❚❚ Pause</button>
   <div class="scrub"><div class="marks" id="marks"></div><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Time"></div>
   <span class="num" id="tlab">0.00 s</span>
@@ -69,6 +70,43 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
   <button id="follow" aria-pressed="true">Follow: on</button>
   <label class="f">Load a flight log<input type="file" id="file" accept=".json,application/json"></label>
 </div>
+
+<style>
+.live{padding:14px max(4vw,16px) 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.live[hidden]{display:none}
+.live .card{display:flex;flex-direction:column;gap:12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btns button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 15px Inter,sans-serif;cursor:pointer}
+.btns button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btns button:focus-visible,.knob input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.sticks{display:flex;gap:18px;align-items:center}
+.stick{position:relative;width:92px;height:92px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--line) 35%,transparent)}
+.stick::before,.stick::after{content:"";position:absolute;background:var(--line)}
+.stick::before{left:50%;top:6px;bottom:6px;width:1px}.stick::after{top:50%;left:6px;right:6px;height:1px}
+.stick i{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--acc);left:50%;top:50%;z-index:1}
+.stick span{position:absolute;bottom:-22px;left:0;right:0;text-align:center;font-size:12px;color:var(--mute)}
+.keys{font-size:14px;color:var(--mute);margin:0;line-height:1.7}
+.keys kbd{font:600 12px Inter,sans-serif;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--card);color:var(--ink)}
+.knobs{display:grid;gap:2px}
+.knob{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14px}
+.knob label{color:var(--mute)}
+.knob input{width:100%;accent-color:var(--acc);height:28px}
+.knob output{text-align:right;font-variant-numeric:tabular-nums}
+.knob.changed label{color:var(--acc);font-weight:600}
+</style>
+<section class="live" id="live" hidden>
+  <div class="card"><h2>Fly</h2>
+    <div class="btns" role="group" aria-label="Flight mode"><button id="m-position" aria-pressed="true">Position hold <kbd>1</kbd></button><button id="m-angle" aria-pressed="false">Angle <kbd>2</kbd></button></div>
+    <div class="sticks" aria-hidden="true"><div class="stick"><i id="st-l"></i><span>yaw · throttle</span></div><div class="stick"><i id="st-r"></i><span>roll · pitch</span></div></div>
+    <p class="keys" style="margin-top:14px"><kbd>W</kbd><kbd>S</kbd> climb / descend · <kbd>A</kbd><kbd>D</kbd> turn · <kbd>↑</kbd><kbd>↓</kbd> forward / back · <kbd>←</kbd><kbd>→</kbd> left / right<br>A gamepad works too (left stick: throttle and yaw; right stick: pitch and roll).<br><span id="pad">No gamepad: press a button on it to connect.</span></p>
+    <div class="btns"><button id="b-gust">Gust from the right <kbd>G</kbd></button><button id="b-kick">Roll kick <kbd>K</kbd></button><button id="b-reset">Restart flight <kbd>R</kbd></button></div>
+  </div>
+  <div class="card"><h2>Tune while flying</h2>
+    <div class="knobs" id="knobs"></div>
+    <div class="btns"><button id="b-defaults">Back to defaults (restarts)</button></div>
+    <p class="note" style="margin:0">Changes apply at once, like a ground station editing parameters in flight. Orange labels differ from the defaults. When you stop <code>kestrel live</code>, it prints the matching <code>--set</code> command.</p>
+  </div>
+</section>
 
 <style>
 .tele{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
@@ -97,7 +135,8 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
 <section class="band ex">
   <div><h2>What you are watching</h2>
   <p>This is not an animation but the simulation itself: every frame is a sample of the 1 kHz physics loop, downsampled to 50 Hz. The orange marks on the timeline are scenario events (setpoint steps, disturbances).</p>
-  <p>Without position control the drone drifts in the direction it tilts. Position control comes in a later roadmap step.</p></div>
+  <p>In ATTITUDE mode the drone drifts in the direction it tilts. In POSITION and MISSION modes it holds or follows a position; the orange dot is the position setpoint.</p>
+  <p>Want to fly it yourself? Run <code>uv run kestrel live</code>.</p></div>
   <div><h2>Replaying your own run</h2>
   <ol><li>Change gains or the scenario under <code>src/kestrel/</code>.</li>
   <li>Run <code>uv run kestrel run --scenario basic_steps</code>; it writes <code>out/basic_steps_log.json</code> and <code>out/viewer.html</code>.</li>
@@ -110,6 +149,8 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
 {
 const DEFAULT = /*DATA*/null;
 const EVENTS = /*EVENTS*/null;   // [[t, label], ...] or null to derive events from setpoint jumps
+const LIVE = /*LIVE*/null;       // {stream: url} when served by `kestrel live`, else replay
+const CAP = 3000;                // live: rows kept (60 s at 50 Hz)
 
 const stage = document.getElementById('stage'), hud = document.getElementById('hud');
 const $ = id => document.getElementById(id);
@@ -205,7 +246,7 @@ shadow.rotation.x = -Math.PI/2; shadow.position.y = 0.003; scene.add(shadow);
 let trail, trailPos;
 function buildTrail(){
   if (trail) scene.remove(trail);
-  trailPos = new Float32Array(rows.length * 3);
+  trailPos = new Float32Array(Math.max(rows.length, LIVE ? CAP : 0) * 3);
   rows.forEach((r, i) => { trailPos[3*i] = r[1]; trailPos[3*i+1] = r[3]; trailPos[3*i+2] = -r[2]; });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
   trail = new THREE.Line(g, new THREE.LineBasicMaterial({color:0x1f6fb2})); scene.add(trail);
@@ -254,7 +295,7 @@ $('att').innerHTML = NAMES.map((n, i) => `<div class="row"><span class="k">${n}<
 $('mot').innerHTML = [1,2,3,4].map(i => `<div class="row"><span class="k">M${i} ${i===1||i===3?'front':'rear'}</span><div class="bar"><span class="v" id="mv${i}" style="left:0"></span></div><span class="num" id="mn${i}"></span></div>`).join('');
 
 function frameAt(t){
-  const x = Math.min(Math.max(t / dtD, 0), rows.length - 1.0001);
+  const x = Math.min(Math.max((t - rows[0][0]) / dtD, 0), rows.length - 1.0001);
   const i = Math.floor(x), a = x - i, r0 = rows[i], r1 = rows[i+1];
   // null = "no value" (e.g. no x/y setpoint in ATTITUDE mode): never interpolate it
   return {i, r: r0.map((v, k) => v == null || r1[k] == null ? v : v + (r1[k] - v) * a), q0: r0, q1: r1, a};
@@ -264,8 +305,14 @@ const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), tmp = new THREE.
 let lastWall = performance.now();
 function tick(now){
   const dtw = Math.min((now - lastWall) / 1000, 0.1); lastWall = now;
+  if (LIVE){ liveInput(dtw); if (rows.length < 2){ controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick); return; } }
   const T = rows[rows.length-1][0];
-  if (playing){ tPlay += dtw * speed; if (tPlay > T) tPlay = 0; }
+  if (LIVE){
+    // play ~3 frames behind the newest row so there is always a next row to interpolate to
+    const want = T - 0.06; tPlay += dtw;
+    if (Math.abs(tPlay - want) > 0.1) tPlay = want;
+    tPlay = Math.max(Math.min(tPlay, T), rows[0][0]);
+  } else if (playing){ tPlay += dtw * speed; if (tPlay > T) tPlay = 0; }
   const {i, r, q0, q1, a} = frameAt(tPlay);
 
   const prev = drone.position.clone();
@@ -291,7 +338,7 @@ function tick(now){
 
   // HUD + panel
   let ev = ''; for (const e of events) if (tPlay >= e[0] && tPlay < e[0] + 1.2) ev = e[1];
-  hud.innerHTML = `<span class="num"><b>${tPlay.toFixed(2)} s</b></span><br><span class="num">Altitude ${r[3].toFixed(2)} m · x ${r[1].toFixed(2)} · y ${r[2].toFixed(2)} m</span>${hasSp && r[21] >= 0 && D.waypoints ? `<br><span class="num">${r[21] < D.waypoints.length ? `Waypoint ${r[21] + 1}/${D.waypoints.length}` : 'Mission complete'}</span>` : ''}${ev ? `<br><span class="ev">${ev}</span>` : ''}`;
+  hud.innerHTML = `<span class="num"><b>${tPlay.toFixed(2)} s</b>${LIVE ? ` · ${liveMode === 'angle' ? 'Angle' : 'Position hold'}` : ''}</span><br><span class="num">Altitude ${r[3].toFixed(2)} m · x ${r[1].toFixed(2)} · y ${r[2].toFixed(2)} m</span>${hasSp && r[21] >= 0 && D.waypoints ? `<br><span class="num">${r[21] < D.waypoints.length ? `Waypoint ${r[21] + 1}/${D.waypoints.length}` : 'Mission complete'}</span>` : ''}${ev ? `<br><span class="ev">${ev}</span>` : ''}`;
   for (let k = 0; k < 3; k++){
     const v = r[12+k], sp = r[15+k], R = RANGE[k], pc = x => 50 + Math.max(-50, Math.min(50, x / R * 50));
     const vb = $('av'+k); vb.style.left = Math.min(50, pc(v)) + '%'; vb.style.width = Math.abs(pc(v) - 50) + '%';
@@ -299,7 +346,7 @@ function tick(now){
     $('an'+k).textContent = `${v.toFixed(1)}° / ${sp.toFixed(0)}°`;
   }
   for (let k = 1; k <= 4; k++){ const f = r[7+k]; $('mv'+k).style.width = Math.min(100, f / fMax * 100) + '%'; $('mn'+k).textContent = f.toFixed(2) + ' N'; }
-  if (!scrubbing) $('scrub').value = String(i);
+  if (!scrubbing && !LIVE) $('scrub').value = String(i);
   $('tlab').textContent = tPlay.toFixed(2) + ' s';
   requestAnimationFrame(tick);
 }
@@ -319,9 +366,111 @@ $('file').onchange = async e => {
   try { load(JSON.parse(await f.text())); hud.textContent = ''; }
   catch (err) { hud.textContent = 'Could not read file: ' + err.message; }
 };
-addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body){ e.preventDefault(); $('play').click(); } });
+addEventListener('keydown', e => { if (!LIVE && e.code === 'Space' && e.target === document.body){ e.preventDefault(); $('play').click(); } });
 
-load(DEFAULT, EVENTS);
+// --- live mode: rows stream in from `kestrel live`, sticks and knobs go back
+let liveMode = 'position';
+const stick = {roll:0, pitch:0, yaw:0, throttle:0}, held = new Set();
+const KEYMAP = {KeyW:['throttle',1], KeyS:['throttle',-1], KeyA:['yaw',-1], KeyD:['yaw',1],
+                ArrowUp:['pitch',1], ArrowDown:['pitch',-1], ArrowLeft:['roll',-1], ArrowRight:['roll',1]};
+function post(path, body){
+  return fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+    .then(r => r.json()).catch(() => ({ok:false}));
+}
+function liveInput(dtw){
+  // keys are on/off: ramp them so a tap gives a gentle input, holding gives full stick
+  const target = {roll:0, pitch:0, yaw:0, throttle:0};
+  held.forEach(c => { const [ax, s] = KEYMAP[c]; target[ax] += s; });
+  const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(g => g && g.connected);
+  if (pad && pad.axes.length >= 4){
+    const dz = v => Math.abs(v) < 0.08 ? 0 : v;
+    const pv = {yaw:dz(pad.axes[0]), throttle:-dz(pad.axes[1]), roll:dz(pad.axes[2]), pitch:-dz(pad.axes[3])};
+    for (const k in pv) if (!target[k]) target[k] = pv[k];
+    $('pad').textContent = 'Gamepad: ' + pad.id;
+  }
+  for (const k in stick){
+    const d = target[k] - stick[k], rate = (target[k] === 0 ? 6 : 3) * dtw;
+    stick[k] = Math.abs(d) <= rate ? target[k] : stick[k] + Math.sign(d) * rate;
+  }
+  $('st-l').style.left = (50 + stick.yaw * 42) + '%'; $('st-l').style.top = (50 - stick.throttle * 42) + '%';
+  $('st-r').style.left = (50 + stick.roll * 42) + '%'; $('st-r').style.top = (50 - stick.pitch * 42) + '%';
+}
+let sentAt = 0, sentKey = '', inFlight = false;
+function sendSticks(){
+  const key = JSON.stringify(stick), now = performance.now();
+  if (inFlight || (key === sentKey && now - sentAt < 250)) return;
+  inFlight = true; sentKey = key; sentAt = now;
+  post('/input', stick).finally(() => { inFlight = false; });
+}
+function setMode(m){
+  liveMode = m; post('/mode', {mode:m});
+  $('m-position').setAttribute('aria-pressed', String(m === 'position'));
+  $('m-angle').setAttribute('aria-pressed', String(m === 'angle'));
+}
+const fmt = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+let knobDefaults = null;
+function buildKnobs(knobs){
+  if (!knobDefaults) knobDefaults = knobs.map(k => k.value);
+  $('knobs').innerHTML = knobs.map((k, i) => `<div class="knob" id="kn${i}"><label for="kr${i}">${k.label}</label><input type="range" id="kr${i}" min="${k.min}" max="${k.max}" step="${k.step || (k.max - k.min) / 200}" value="${k.value}"><output id="ko${i}">${fmt(k.value)}</output></div>`).join('');
+  knobs.forEach((k, i) => {
+    const el = $('kr' + i); let timer = 0;
+    const mark = v => $('kn' + i).classList.toggle('changed', Math.abs(v - knobDefaults[i]) > 1e-9);
+    mark(k.value);
+    el.addEventListener('input', () => {
+      $('ko' + i).textContent = fmt(+el.value);
+      clearTimeout(timer);
+      timer = setTimeout(() => post('/knob', {index:i, value:+el.value}).then(r => {
+        if (r.ok){ $('ko' + i).textContent = fmt(r.value); mark(r.value); }
+      }), 80);
+    });
+    el.addEventListener('pointerup', () => el.blur());   // give the arrow keys back to flying
+  });
+}
+function startLive(){
+  document.title = 'Kestrel: live flight';
+  $('title').textContent = 'Fly it live';
+  $('subtitle').textContent = 'The simulation runs in real time on your machine. Fly with the keyboard or a gamepad; drag to orbit, scroll to zoom.';
+  $('replay-ctl').hidden = true; $('live').hidden = false;
+  D = {f_max: 6, rows: []}; rows = D.rows; dtD = 0.02; fMax = 6; events = []; hasSp = true;
+  $('lg-sp').hidden = false; buildTrail(); buildWaypoints(); setFollow(true);
+  const clear = () => { rows.length = 0; events.length = 0; tPlay = 0; drone.position.set(0, 0, 0);
+                        camera.position.set(-1.5, 0.9, 1.7); controls.target.set(0, 0.05, 0); };
+  const es = new EventSource(LIVE.stream);
+  const hello = info => { fMax = D.f_max = info.f_max; dtD = 1 / info.hz; liveMode = info.mode; setMode(info.mode); buildKnobs(info.knobs); };
+  es.addEventListener('hello', e => { clear(); hello(JSON.parse(e.data)); });
+  es.addEventListener('reset', e => { clear(); hello(JSON.parse(e.data)); });
+  es.addEventListener('event', e => { const v = JSON.parse(e.data); events.push([v.t, v.label]); });
+  es.addEventListener('row', e => {
+    const r = JSON.parse(e.data);
+    if (rows.length >= CAP){   // drop the oldest 10 s, shift the trail with them
+      const n = 500; rows.splice(0, n); trailPos.copyWithin(0, 3 * n);
+    }
+    const i = rows.length; rows.push(r);
+    trailPos[3*i] = r[1]; trailPos[3*i+1] = r[3]; trailPos[3*i+2] = -r[2];
+    trail.geometry.attributes.position.needsUpdate = true;
+  });
+  es.onerror = () => { hud.textContent = 'Connection to kestrel live lost: is it still running?'; };
+  setInterval(sendSticks, 20);
+  $('m-position').onclick = () => setMode('position');
+  $('m-angle').onclick = () => setMode('angle');
+  $('b-gust').onclick = () => post('/disturb', {kind:'gust'});
+  $('b-kick').onclick = () => post('/disturb', {kind:'kick'});
+  $('b-reset').onclick = () => post('/reset', {});
+  $('b-defaults').onclick = () => { knobDefaults = null; post('/reset', {defaults:true}); };
+  const typing = el => el && (el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type !== 'range'));
+  addEventListener('keydown', e => {
+    if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (KEYMAP[e.code]){ held.add(e.code); e.preventDefault(); return; }
+    if (e.repeat) return;
+    const act = {Digit1:() => setMode('position'), Digit2:() => setMode('angle'), KeyG:() => $('b-gust').click(),
+                 KeyK:() => $('b-kick').click(), KeyR:() => $('b-reset').click()}[e.code];
+    if (act){ act(); e.preventDefault(); }
+  });
+  addEventListener('keyup', e => held.delete(e.code));
+  addEventListener('blur', () => held.clear());   // no stuck keys when the window loses focus
+}
+
+if (LIVE) startLive(); else load(DEFAULT, EVENTS);
 resize();
 requestAnimationFrame(tick);
 }

@@ -4,6 +4,7 @@
     kestrel compare --scenario basic_steps --set attitude.kp=8,8,2.8
     kestrel list
     kestrel tune --scenario basic_steps       (interactive sliders, needs a desktop)
+    kestrel live [--port 8765] [--no-browser] (fly in real time from the browser)
 
 --set applies from the start of the flight, --at at time T (seconds) in flight.
 """
@@ -100,6 +101,44 @@ def cmd_tune(args):
     return 0
 
 
+def _stop(signum, frame):
+    raise KeyboardInterrupt
+
+
+def cmd_live(args):
+    import signal
+    import time
+    import webbrowser
+
+    from kestrel import live
+    from kestrel.tools.tune import set_args
+
+    try:
+        server = live.LiveServer(args.port, apply_overrides(RunConfig(), args.set or []))
+    except OSError as e:
+        print(f"kestrel live: cannot listen on port {args.port}: {e}", file=sys.stderr)
+        return 1
+    # Stop cleanly on Ctrl+C and on kill (SIGTERM), also when started in the background.
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
+    server.start()
+    print(f"Kestrel live: {server.url}   (Ctrl+C to stop)", flush=True)
+    if not args.no_browser:
+        webbrowser.open(server.url)
+    try:
+        while True:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.shutdown()
+    items = set_args(server.sim.cfg)
+    if items:
+        print("\nYour tuning, to reproduce it:\n  uv run kestrel run "
+              + " ".join(f"--set {i}" for i in items))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kestrel", description="Kestrel quadrotor simulator")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -124,6 +163,13 @@ def main(argv=None):
     p_tune = sub.add_parser("tune", help="interactive tuning window with sliders")
     p_tune.add_argument("--scenario", choices=sorted(SCENARIOS), default="basic_steps")
     p_tune.set_defaults(func=cmd_tune)
+
+    p_live = sub.add_parser("live", help="fly in real time from the browser (keyboard/gamepad)")
+    p_live.add_argument("--port", type=int, default=8765, help="local port (default: 8765)")
+    p_live.add_argument("--no-browser", action="store_true", help="do not open a browser")
+    p_live.add_argument("--set", action="append", metavar="KEY=VALUE",
+                        help="start with this parameter changed (repeatable)")
+    p_live.set_defaults(func=cmd_live)
 
     p_list = sub.add_parser("list", help="list scenarios and tunable parameters")
     p_list.set_defaults(func=cmd_list)

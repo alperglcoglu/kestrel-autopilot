@@ -61,6 +61,11 @@ Or tune by hand: `uv run kestrel tune` opens a window with sliders for the main 
 the loop rate and the masses. The scenario re-runs when you release a slider (~1.5 s),
 the default run stays as a grey reference, and the matching `--set` command is printed.
 
+Or fly it yourself: `uv run kestrel live` runs the simulation in real time and opens
+it in the browser. Fly with W/A/S/D and the arrow keys (or a gamepad), switch between
+position hold and angle mode, push it with a gust, and move gain sliders while flying
+(see [docs/05-live-mode.md](docs/05-live-mode.md)).
+
 Tests and lint:
 
 ```bash
@@ -74,10 +79,12 @@ uv run ruff check .
 src/kestrel/
   rotations.py         quaternion / Euler helpers (shared, pure math)
   simulate.py          the loop that connects sim and fc
+  live.py              real-time sim + local web server for `kestrel live`
   cli.py               `kestrel run ...`
   sim/                 the world: dynamics, environment, sensors, vehicle params
-  fc/                  flight controller: interfaces, gains, estimator, control, mixer, scheduler
-  scenarios/           Scenario structure + scenarios (basic_steps)
+  fc/                  flight controller: interfaces, gains, estimator, control, mixer,
+                       guidance (waypoints), manual (sticks -> setpoint), scheduler
+  scenarios/           Scenario structure + scenarios (basic_steps, hover_hold, ...)
   tools/               metrics, parameter overrides, plots, viewer export (+ viewer_template.html)
 tests/                 regression, architecture and export tests
 docs/                  one short write-up per step, references
@@ -146,7 +153,7 @@ Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
 - [ ] 7. Wind and parameter uncertainty
 - [ ] 8. Robustness: Monte Carlo runs
 - [ ] 9. Mixer saturation handling (yaw de-prioritisation / airmode-like)
-- [ ] Optional, any time after step 4: live mode (real-time sim in the browser, fly with keyboard / gamepad, tune while flying)
+- [x] Optional, any time after step 4: live mode (real-time sim in the browser, fly with keyboard / gamepad, tune while flying)
 
 **Phase 2: upper layers**
 

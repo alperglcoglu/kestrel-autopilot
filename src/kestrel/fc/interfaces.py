@@ -59,13 +59,17 @@ class Setpoint:
     """What the vehicle should do.
 
     ATTITUDE mode uses attitude (roll, pitch, yaw) and position[2] as the altitude.
-    POSITION mode uses position (x, y, z) and attitude[2] as the yaw.
+    POSITION mode uses position (x, y, z) and attitude[2] as the yaw; velocity is an
+    velocity and acceleration are optional feed-forward terms (how the setpoint itself
+    is moving, e.g. under stick input).
     MISSION mode uses only attitude[2] (yaw); positions come from the mission.
     """
 
     mode: int = Mode.ATTITUDE
     position: np.ndarray = _vec(3)          # world (m)
     attitude: np.ndarray = _vec(3)          # [roll, pitch, yaw] (rad)
+    velocity: np.ndarray = _vec(3)          # world (m/s), POSITION mode feed-forward
+    acceleration: np.ndarray = _vec(3)      # world (m/s^2), POSITION mode feed-forward
 
     @property
     def altitude(self) -> float:

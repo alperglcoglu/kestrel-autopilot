@@ -31,7 +31,7 @@ def fc_config_from(params: VehicleParams, env: Environment, mass: float) -> FCCo
                     f_max=params.f_max, gravity=env.gravity)
 
 
-def _push(key: str, cfg: RunConfig, quad: Quadrotor, fc: FlightController) -> None:
+def apply_change(key: str, cfg: RunConfig, quad: Quadrotor, fc: FlightController) -> None:
     """Hand a changed parameter to whichever side owns it."""
     group = key.split(".", 1)[0]
     if group == "vehicle":
@@ -68,7 +68,7 @@ def run(scenario: Scenario, config: RunConfig | None = None,
         while pending and pending[0].t <= t + 1e-9:
             c = pending.pop(0)
             cfg = with_value(cfg, c.key, c.value)
-            _push(c.key, cfg, quad, fc)
+            apply_change(c.key, cfg, quad, fc)
 
         sp = scenario.setpoint(t)
         cmd = fc.update(dt, sensors.read(quad, t), sp)

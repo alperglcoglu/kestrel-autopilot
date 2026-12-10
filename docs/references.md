@@ -13,3 +13,7 @@ Kestrel is built only from publicly available sources.
   motor numbering and the cascaded multicopter controller structure.
 * K. J. Åström, R. M. Murray, *Feedback Systems*, Princeton University Press, 2008
   (PID with derivative on measurement, integrator anti-windup).
+* PX4 Autopilot user guide (open source): flight modes, for what "Position mode" and
+  "Stabilized/Altitude mode" do with the sticks (Mode 2 stick layout, centre = hold).
+* WHATWG HTML Living Standard, "Server-sent events" and W3C Gamepad API
+  (standard gamepad axis mapping), for the live mode page.
