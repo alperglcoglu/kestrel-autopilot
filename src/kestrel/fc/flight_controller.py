@@ -8,18 +8,20 @@ import numpy as np
 
 from kestrel.fc.control import AltitudeController, AttitudeController, RateController
 from kestrel.fc.estimator import IdealEstimator
+from kestrel.fc.gains import Gains
 from kestrel.fc.interfaces import FCConfig, MotorCommand, SensorData, Setpoint
 from kestrel.fc.mixer import Mixer
 from kestrel.rotations import euler_to_q
 
 
 class FlightController:
-    def __init__(self, cfg: FCConfig, outer_div: int = 4):
+    def __init__(self, cfg: FCConfig, gains: Gains | None = None, outer_div: int = 4):
+        gains = gains or Gains()
         self.outer_div = outer_div
         self.estimator = IdealEstimator()
-        self.rate_ctrl = RateController(cfg)
-        self.att_ctrl = AttitudeController()
-        self.alt_ctrl = AltitudeController(cfg)
+        self.rate_ctrl = RateController(cfg, gains.rate)
+        self.att_ctrl = AttitudeController(gains.attitude)
+        self.alt_ctrl = AltitudeController(cfg, gains.altitude)
         self.mixer = Mixer(cfg)
         self.tick = 0
         # Internal setpoints, kept as fields so they can be logged.

@@ -7,7 +7,8 @@ the refactor into kestrel.sim / kestrel.fc. Changes must reproduce them within +
 import pytest
 
 from kestrel import simulate
-from kestrel.scenarios import basic_steps
+from kestrel.scenarios import SCENARIOS
+from kestrel.tools import metrics
 
 # name: (rise time to 90 % [s], overshoot [%])
 REFERENCE = {
@@ -20,17 +21,17 @@ REL_TOL = 0.02
 
 
 @pytest.fixture(scope="module")
-def metrics():
-    return basic_steps.step_tests(simulate.run(basic_steps))
+def results():
+    scenario = SCENARIOS["basic_steps"]
+    return metrics.evaluate(scenario, simulate.run(scenario))
 
 
-def test_all_reference_tests_reported(metrics):
-    assert set(metrics) == set(REFERENCE)
+def test_all_reference_checks_reported(results):
+    assert set(results) == set(REFERENCE)
 
 
 @pytest.mark.parametrize("name", REFERENCE)
-def test_step_metrics_match_reference(metrics, name):
-    rise, overshoot = metrics[name]
+def test_step_metrics_match_reference(results, name):
     ref_rise, ref_overshoot = REFERENCE[name]
-    assert rise == pytest.approx(ref_rise, rel=REL_TOL)
-    assert overshoot == pytest.approx(ref_overshoot, rel=REL_TOL)
+    assert results[name].rise == pytest.approx(ref_rise, rel=REL_TOL)
+    assert results[name].overshoot == pytest.approx(ref_overshoot, rel=REL_TOL)

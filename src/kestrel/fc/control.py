@@ -7,6 +7,7 @@
 
 import numpy as np
 
+from kestrel.fc.gains import AltitudeGains, AttitudeGains, RateGains
 from kestrel.fc.interfaces import FCConfig
 from kestrel.rotations import q_conj, q_mul
 
@@ -40,9 +41,9 @@ class PID:
 class RateController:
     """Body-rate loop. The PID output is an angular acceleration, turned into torque by I."""
 
-    def __init__(self, cfg: FCConfig):
+    def __init__(self, cfg: FCConfig, gains: RateGains):
         self.inertia = cfg.inertia
-        self.pid = PID(3, kp=[18, 18, 8], ki=[8, 8, 2], kd=[0.25, 0.25, 0.0], i_lim=0.5)
+        self.pid = PID(3, kp=gains.kp, ki=gains.ki, kd=gains.kd, i_lim=gains.i_limit)
 
     def update(self, dt, rate_sp, rate):
         ang_acc = self.pid.update(dt, rate_sp, rate)
@@ -52,9 +53,9 @@ class RateController:
 class AttitudeController:
     """P control on the quaternion error -> body rate setpoint."""
 
-    def __init__(self):
-        self.kp = np.array([6.5, 6.5, 2.8])
-        self.rate_lim = np.radians([220, 220, 120])
+    def __init__(self, gains: AttitudeGains):
+        self.kp = np.array(gains.kp)
+        self.rate_lim = np.radians(gains.rate_limit_dps)
 
     def update(self, dt, q_sp, q):
         q_err = q_mul(q_conj(q), q_sp)       # error expressed in the body frame
@@ -68,10 +69,10 @@ class AttitudeController:
 class AltitudeController:
     """Altitude PID -> total thrust, with tilt compensation."""
 
-    def __init__(self, cfg: FCConfig):
+    def __init__(self, cfg: FCConfig, gains: AltitudeGains):
         self.mass = cfg.mass
         self.g = cfg.gravity
-        self.pid = PID(1, kp=4.0, ki=1.0, kd=3.0, i_lim=2.0)
+        self.pid = PID(1, kp=gains.kp, ki=gains.ki, kd=gains.kd, i_lim=gains.i_limit)
         self._sp = np.zeros(1)
         self._meas = np.zeros(1)
 

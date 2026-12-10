@@ -38,11 +38,20 @@ uv sync
 uv run kestrel run --scenario basic_steps
 ```
 
-This prints the step-response metrics and writes to `out/`:
+This prints a step-response report (rise, overshoot, settling, RMS error) and
+writes to `out/`:
 
 * `basic_steps.png`: position, attitude, body rates and motor forces over time,
 * `basic_steps_log.json`: the 50 Hz flight log,
 * `viewer.html`: a self-contained 3D replay (three.js); open it in a browser.
+
+Tuning experiments, without editing code:
+
+```bash
+uv run kestrel list                                  # scenarios and tunable gains
+uv run kestrel run --set rate.kp=20,20,8 --json      # override gains, also write a JSON report
+uv run kestrel compare --set attitude.kp=8,8,2.8     # default vs variant, side by side
+```
 
 Tests and lint:
 
@@ -59,9 +68,9 @@ src/kestrel/
   simulate.py          the loop that connects sim and fc
   cli.py               `kestrel run ...`
   sim/                 the world: dynamics, environment, sensors, vehicle params
-  fc/                  flight controller: interfaces, estimator, control, mixer, scheduler
-  scenarios/           setpoint profiles + disturbances (basic_steps)
-  tools/               metrics, plots, viewer export (+ viewer_template.html)
+  fc/                  flight controller: interfaces, gains, estimator, control, mixer, scheduler
+  scenarios/           Scenario structure + scenarios (basic_steps)
+  tools/               metrics, gain overrides, plots, viewer export (+ viewer_template.html)
 tests/                 regression, architecture and export tests
 docs/                  one short write-up per step, references
 ```
@@ -81,19 +90,21 @@ docs/                  one short write-up per step, references
 `basic_steps`: take-off to 1 m, roll 15°, pitch −10°, yaw 45°, torque kick at 9 s.
 Ideal sensors, no position control yet.
 
-| Test | Rise (90 %) | Overshoot |
-|---|---|---|
-| Altitude 1 m | 1204 ms | 18.9 % |
-| Roll 15° | 261 ms | 3.8 % |
-| Pitch −10° | 261 ms | 3.8 % |
-| Yaw 45° | 664 ms | 1.2 % |
+| Check | Rise (90 %) | Overshoot | Settling (2 %) | RMS error |
+|---|---|---|---|---|
+| Altitude 1 m | 1200 ms | 18.9 % | > 2500 ms | 0.467 m |
+| Roll 15° | 261 ms | 3.8 % | 540 ms | 5.037 ° |
+| Pitch −10° | 261 ms | 3.8 % | 540 ms | 3.357 ° |
+| Yaw 45° | 664 ms | 1.2 % | 837 ms | 11.756 ° |
+
+Metric definitions: [docs/02-scenarios-and-metrics.md](docs/02-scenarios-and-metrics.md).
 
 ## Roadmap
 
 **Phase 1: simulator foundation and control**
 
 - [x] 1. Refactor into `sim` / `fc` architecture with a regression test
-- [ ] 2. Scenario structure and automatic metric report
+- [x] 2. Scenario structure and automatic metric report
 - [ ] 3. Position control (position P -> velocity PID -> attitude + thrust)
 - [ ] 4. Waypoint following, waypoints and setpoint drawn in the viewer
 - [ ] 5. Sensor models: IMU, barometer, GPS, magnetometer

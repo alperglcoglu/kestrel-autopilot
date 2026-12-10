@@ -8,14 +8,16 @@ This is the only place that knows about both sides. Each base tick:
 import numpy as np
 
 from kestrel.fc.flight_controller import FlightController
+from kestrel.fc.gains import Gains
 from kestrel.fc.interfaces import FCConfig
 from kestrel.rotations import q_to_euler
+from kestrel.scenarios.scenario import Scenario
 from kestrel.sim.dynamics import Quadrotor
 from kestrel.sim.environment import Environment
 from kestrel.sim.params import VehicleParams
 from kestrel.sim.sensors import IdealSensors
 
-LOG_KEYS = ["t", "pos", "q", "eul", "eul_sp", "w", "w_sp", "f"]
+LOG_KEYS = ["t", "pos", "z_sp", "q", "eul", "eul_sp", "w", "w_sp", "f"]
 
 
 def fc_config_from(params: VehicleParams, env: Environment) -> FCConfig:
@@ -25,16 +27,16 @@ def fc_config_from(params: VehicleParams, env: Environment) -> FCConfig:
                     f_max=params.f_max, gravity=env.gravity)
 
 
-def run(scenario, dt=0.001, outer_div=4, params=None):
-    """Run a scenario module and return the log as a dict of numpy arrays (1 kHz)."""
+def run(scenario: Scenario, gains: Gains | None = None, dt=0.001, outer_div=4, params=None):
+    """Run a scenario and return the log as a dict of numpy arrays (one row per tick)."""
     params = params or VehicleParams()
-    env = Environment(disturbance_torque=scenario.disturbance_torque)
+    env = Environment(disturbances=list(scenario.disturbances))
     quad = Quadrotor(params, env)
     sensors = IdealSensors()
-    fc = FlightController(fc_config_from(params, env), outer_div=outer_div)
+    fc = FlightController(fc_config_from(params, env), gains=gains, outer_div=outer_div)
 
     log = {k: [] for k in LOG_KEYS}
-    for k in range(int(scenario.DURATION / dt)):
+    for k in range(int(round(scenario.duration / dt))):
         t = k * dt
         sp = scenario.setpoint(t)
         cmd = fc.update(dt, sensors.read(quad, t), sp)
@@ -42,6 +44,7 @@ def run(scenario, dt=0.001, outer_div=4, params=None):
 
         log["t"].append(t)
         log["pos"].append(quad.pos.copy())
+        log["z_sp"].append(sp.altitude)
         log["q"].append(quad.q.copy())
         log["eul"].append(q_to_euler(quad.q))
         log["eul_sp"].append(sp.attitude)

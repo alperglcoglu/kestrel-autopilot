@@ -1,13 +1,21 @@
 """World around the vehicle: gravity, external disturbances, magnetic field, ground."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
 
 
-def no_disturbance(t: float) -> np.ndarray:
-    return np.zeros(3)
+@dataclass(frozen=True)
+class TorquePulse:
+    """Constant body-frame torque (N m) applied for t_start <= t < t_end (a kick or bump)."""
+
+    t_start: float
+    t_end: float
+    torque: tuple[float, float, float]
+    label: str = "Torque pulse"
+
+    def torque_at(self, t: float) -> np.ndarray:
+        return np.array(self.torque) if self.t_start <= t < self.t_end else np.zeros(3)
 
 
 @dataclass
@@ -16,8 +24,14 @@ class Environment:
     # Earth magnetic field in the world frame (gauss). x is assumed to point to
     # magnetic north; z is up, so the field dips downwards.
     mag_field: np.ndarray = field(default_factory=lambda: np.array([0.2, 0.0, -0.45]))
-    # External torque on the body (N m, body frame) as a function of time.
-    disturbance_torque: Callable[[float], np.ndarray] = no_disturbance
+    disturbances: list = field(default_factory=list)
+
+    def disturbance_torque(self, t: float) -> np.ndarray:
+        """Sum of all external torques on the body at time t (N m, body frame)."""
+        tau = np.zeros(3)
+        for d in self.disturbances:
+            tau = tau + d.torque_at(t)
+        return tau
 
     @staticmethod
     def apply_ground(pos: np.ndarray, vel: np.ndarray) -> None:
