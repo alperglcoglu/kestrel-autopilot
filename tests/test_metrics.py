@@ -53,3 +53,9 @@ def test_never_settles_is_nan():
     rise, _, settling, rms = step_response(T, y, 0.0, 1.0, 1.0, 9.0)
     assert np.isnan(rise) and np.isnan(settling)
     assert rms == pytest.approx(0.5)
+
+
+def test_zero_amplitude_step_does_not_crash():
+    rise, overshoot, settling, rms = step_response(T, np.zeros_like(T), 1.0, 1.0, 1.0, 9.0)
+    assert np.isnan(rise) and np.isnan(overshoot) and np.isnan(settling)
+    assert rms == pytest.approx(1.0)

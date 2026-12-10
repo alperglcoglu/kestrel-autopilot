@@ -3,6 +3,7 @@
     kestrel run --scenario basic_steps [--set KEY=VALUE ...] [--at T:KEY=VALUE ...] [--json]
     kestrel compare --scenario basic_steps --set attitude.kp=8,8,2.8
     kestrel list
+    kestrel tune --scenario basic_steps       (interactive sliders, needs a desktop)
 
 --set applies from the start of the flight, --at at time T (seconds) in flight.
 """
@@ -84,6 +85,17 @@ def cmd_list(args):
     return 0
 
 
+def cmd_tune(args):
+    from kestrel.tools import tune
+
+    try:
+        tune.main(SCENARIOS[args.scenario])
+    except RuntimeError as e:
+        print(f"kestrel tune: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="kestrel", description="Kestrel quadrotor simulator")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -104,6 +116,10 @@ def main(argv=None):
     p_cmp = sub.add_parser("compare", help="run a scenario with default and changed parameters")
     scenario_args(p_cmp)
     p_cmp.set_defaults(func=cmd_compare)
+
+    p_tune = sub.add_parser("tune", help="interactive tuning window with sliders")
+    p_tune.add_argument("--scenario", choices=sorted(SCENARIOS), default="basic_steps")
+    p_tune.set_defaults(func=cmd_tune)
 
     p_list = sub.add_parser("list", help="list scenarios and tunable parameters")
     p_list.set_defaults(func=cmd_list)

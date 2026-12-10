@@ -104,3 +104,22 @@ integrator state, so changing `ki` makes the I term jump by `(ki_new − ki_old)
 Real autopilots avoid this jump with "bumpless transfer"; here it is left visible on purpose.
 
 In-flight changes appear as green dashed lines in the plot and as marks on the viewer timeline.
+
+## Interactive tuning window
+
+```bash
+uv run kestrel tune --scenario basic_steps
+```
+
+Sliders for the rate, attitude and altitude gains, the outer-loop divider, the FC's
+mass and the true mass. Releasing a slider re-runs the whole scenario (about 1.5 s
+for 11 s of flight). Altitude, roll/pitch, yaw and motor forces are redrawn over the
+default run (grey dashed), and a table shows rise, overshoot and settling for the
+default and the current setting. The equivalent `kestrel run --set ...` command is
+shown at the top of the window and printed in the terminal.
+
+This re-runs the flight from the start for every setting; it is not live flying.
+A real-time mode is a later, optional roadmap item.
+
+It needs a desktop: matplotlib opens a Tk window. The uv-managed Python ships with
+Tk on Windows and macOS; on Linux install the `python3-tk` package.

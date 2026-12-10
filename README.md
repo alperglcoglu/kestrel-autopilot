@@ -55,6 +55,10 @@ uv run kestrel run --at 8:vehicle.mass=0.8           # drop a payload; the FC is
 uv run kestrel compare --set attitude.kp=8,8,2.8     # default vs variant, side by side
 ```
 
+Or tune by hand: `uv run kestrel tune` opens a window with sliders for the main gains,
+the loop rate and the masses. The scenario re-runs when you release a slider (~1.5 s),
+the default run stays as a grey reference, and the matching `--set` command is printed.
+
 Tests and lint:
 
 ```bash

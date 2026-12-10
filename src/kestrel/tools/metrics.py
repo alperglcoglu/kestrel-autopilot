@@ -38,6 +38,9 @@ def step_response(t, y, s0, s1, t0, t1, band=0.02):
     m = (t >= t0) & (t < t1)
     tt, yy = t[m] - t0, y[m]
     amp = s1 - s0
+    rms = float(np.sqrt(np.mean((yy - s1) ** 2)))
+    if amp == 0:                                     # no step in this window
+        return np.nan, np.nan, np.nan, rms
     sgn = 1.0 if amp >= 0 else -1.0
     progress = (yy - s0) * sgn                       # how far along the step, same unit
     reached = progress >= 0.9 * abs(amp)
@@ -51,8 +54,6 @@ def step_response(t, y, s0, s1, t0, t1, band=0.02):
         settling = np.nan
     else:
         settling = float(tt[np.flatnonzero(outside)[-1] + 1])
-
-    rms = float(np.sqrt(np.mean((yy - s1) ** 2)))
     return rise, overshoot, settling, rms
 
 
