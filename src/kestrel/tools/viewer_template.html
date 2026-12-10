@@ -47,7 +47,7 @@ h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;text-wrap:bala
 <section class="stage" id="stage">
   <div class="load" id="load">Loading 3D scene…</div>
   <div class="hud" id="hud"></div>
-  <div class="legend"><i style="background:#e0402f"></i>front <i style="background:#2b3640"></i>rear <i style="background:#ff7a1a"></i>thrust arrow <i style="background:#1f6fb2"></i>trail</div>
+  <div class="legend"><i style="background:#e0402f"></i>front <i style="background:#2b3640"></i>rear <i style="background:#ff7a1a"></i>thrust arrow <i style="background:#1f6fb2"></i>trail<span id="lg-sp" hidden> <i style="background:#ff7a1a;border-radius:50%"></i>setpoint</span><span id="lg-wp" hidden> <i style="background:#7a3fb2;border-radius:50%"></i>waypoint</span></div>
 </section>
 
 <style>
@@ -113,7 +113,7 @@ const EVENTS = /*EVENTS*/null;   // [[t, label], ...] or null to derive events f
 
 const stage = document.getElementById('stage'), hud = document.getElementById('hud');
 const $ = id => document.getElementById(id);
-let D, rows, dtD, fMax, events, tPlay = 0, playing = true, speed = 1, follow = true;
+let D, rows, dtD, fMax, events, hasSp = false, tPlay = 0, playing = true, speed = 1, follow = true;
 
 // --- scene
 const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -172,6 +172,33 @@ MOT.forEach(([x, y, dir, front]) => {
   const ar = new THREE.ArrowHelper(new THREE.Vector3(0,1,0), new THREE.Vector3(0,0.03,0), 0.1, 0xff7a1a, 0.04, 0.025);
   g.add(ar); arrows.push(ar);
 });
+// setpoint marker and waypoints (logs with 22 columns; older 18-column logs have neither)
+const spMarker = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 12), new THREE.MeshBasicMaterial({color:0xff7a1a}));
+spMarker.visible = false; scene.add(spMarker);
+let wpGroup = null;
+function buildWaypoints(){
+  if (wpGroup) scene.remove(wpGroup);
+  wpGroup = new THREE.Group(); scene.add(wpGroup);
+  const wps = Array.isArray(D.waypoints) ? D.waypoints : [];
+  $('lg-wp').hidden = !wps.length;
+  if (!wps.length) return;
+  const R = +D.acceptance_radius || 0.2;
+  const dot = new THREE.MeshBasicMaterial({color:0x7a3fb2});
+  const ringMat = new THREE.MeshBasicMaterial({color:0x7a3fb2, transparent:true, opacity:.35, side:THREE.DoubleSide});
+  const poleMat = new THREE.LineDashedMaterial({color:0x7a3fb2, dashSize:0.05, gapSize:0.05});
+  const pts = [];
+  wps.forEach(([x, y, z]) => {
+    const p = new THREE.Vector3(x, z, -y); pts.push(p);
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), dot); s.position.copy(p); wpGroup.add(s);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(R * 0.93, R, 48), ringMat);
+    ring.rotation.x = -Math.PI/2; ring.position.copy(p); wpGroup.add(ring);
+    const pole = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, 0, -y), p]), poleMat);
+    pole.computeLineDistances(); wpGroup.add(pole);
+  });
+  const route = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({color:0x7a3fb2, dashSize:0.12, gapSize:0.08}));
+  route.computeLineDistances(); wpGroup.add(route);
+}
+
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.26, 32), new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:.22}));
 shadow.rotation.x = -Math.PI/2; shadow.position.y = 0.003; scene.add(shadow);
 
@@ -189,8 +216,26 @@ function load(data, evs){
   if (!data || !Array.isArray(data.rows) || data.rows.length < 2 || data.rows[0].length < 18) throw new Error('expected a Kestrel viewer log (kestrel run output)');
   D = data; rows = data.rows; dtD = rows[1][0] - rows[0][0]; fMax = +data.f_max || 6;
   events = evs || autoEvents();
-  tPlay = 0; buildTrail(); drawMarks();
+  hasSp = rows[0].length >= 22;
+  $('lg-sp').hidden = !hasSp;
+  tPlay = 0; buildTrail(); buildWaypoints(); drawMarks(); frameView();
   $('scrub').max = String(rows.length - 1);
+}
+function setFollow(on){
+  follow = on; $('follow').textContent = 'Follow: ' + (follow ? 'on' : 'off'); $('follow').setAttribute('aria-pressed', String(follow));
+}
+function frameView(){
+  drone.position.set(0, 0, 0);
+  const wps = Array.isArray(D.waypoints) ? D.waypoints : [];
+  if (!wps.length){ camera.position.set(-1.5, 0.9, 1.7); controls.target.set(0, 0.05, 0); setFollow(true); return; }
+  // a mission: show the whole route from a fixed camera
+  const xs = wps.map(w => w[0]).concat([0]), ys = wps.map(w => w[1]).concat([0]), zs = wps.map(w => w[2]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const e = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1);
+  controls.target.set(cx, cz * 0.6, -cy);
+  camera.position.set(cx - 0.9 * e, cz + 1.3 * e, -cy + 1.6 * e);
+  setFollow(false);
 }
 function autoEvents(){
   const ev = [], nm = ['Roll','Pitch','Yaw'];
@@ -211,7 +256,8 @@ $('mot').innerHTML = [1,2,3,4].map(i => `<div class="row"><span class="k">M${i} 
 function frameAt(t){
   const x = Math.min(Math.max(t / dtD, 0), rows.length - 1.0001);
   const i = Math.floor(x), a = x - i, r0 = rows[i], r1 = rows[i+1];
-  return {i, r: r0.map((v, k) => v + (r1[k] - v) * a), q0: r0, q1: r1, a};
+  // null = "no value" (e.g. no x/y setpoint in ATTITUDE mode): never interpolate it
+  return {i, r: r0.map((v, k) => v == null || r1[k] == null ? v : v + (r1[k] - v) * a), q0: r0, q1: r1, a};
 }
 
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), tmp = new THREE.Vector3();
@@ -229,6 +275,8 @@ function tick(now){
   shadow.position.set(r[1], 0.003, -r[2]);
   const s = 1 + r[3] * 0.25; shadow.scale.set(s, s, s); shadow.material.opacity = 0.22 / s;
   trail.geometry.setDrawRange(0, i + 1);
+  spMarker.visible = hasSp && r[18] != null && r[19] != null;
+  if (spMarker.visible) spMarker.position.set(r[18], r[20], -r[19]);
 
   props.forEach((P, k) => {
     const f = r[8+k], u = Math.min(f / fMax, 1);
@@ -243,7 +291,7 @@ function tick(now){
 
   // HUD + panel
   let ev = ''; for (const e of events) if (tPlay >= e[0] && tPlay < e[0] + 1.2) ev = e[1];
-  hud.innerHTML = `<span class="num"><b>${tPlay.toFixed(2)} s</b></span><br><span class="num">Altitude ${r[3].toFixed(2)} m · drift ${Math.hypot(r[1], r[2]).toFixed(1)} m</span>${ev ? `<br><span class="ev">${ev}</span>` : ''}`;
+  hud.innerHTML = `<span class="num"><b>${tPlay.toFixed(2)} s</b></span><br><span class="num">Altitude ${r[3].toFixed(2)} m · x ${r[1].toFixed(2)} · y ${r[2].toFixed(2)} m</span>${hasSp && r[21] >= 0 && D.waypoints ? `<br><span class="num">${r[21] < D.waypoints.length ? `Waypoint ${r[21] + 1}/${D.waypoints.length}` : 'Mission complete'}</span>` : ''}${ev ? `<br><span class="ev">${ev}</span>` : ''}`;
   for (let k = 0; k < 3; k++){
     const v = r[12+k], sp = r[15+k], R = RANGE[k], pc = x => 50 + Math.max(-50, Math.min(50, x / R * 50));
     const vb = $('av'+k); vb.style.left = Math.min(50, pc(v)) + '%'; vb.style.width = Math.abs(pc(v) - 50) + '%';
@@ -265,10 +313,10 @@ $('play').onclick = () => { playing = !playing; $('play').textContent = playing 
 $('scrub').addEventListener('input', e => { scrubbing = true; tPlay = +e.target.value * dtD; });
 $('scrub').addEventListener('change', () => { scrubbing = false; });
 $('speed').onchange = e => { speed = +e.target.value; };
-$('follow').onclick = () => { follow = !follow; $('follow').textContent = 'Follow: ' + (follow ? 'on' : 'off'); $('follow').setAttribute('aria-pressed', String(follow)); };
+$('follow').onclick = () => setFollow(!follow);
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { load(JSON.parse(await f.text())); camera.position.set(-1.5, 0.9, 1.7); controls.target.set(0, 0.05, 0); drone.position.set(0, 0, 0); hud.textContent = ''; }
+  try { load(JSON.parse(await f.text())); hud.textContent = ''; }
   catch (err) { hud.textContent = 'Could not read file: ' + err.message; }
 };
 addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body){ e.preventDefault(); $('play').click(); } });

@@ -43,6 +43,47 @@ class HoldResult:
     window: float           # s
 
 
+@dataclass
+class MissionResult:
+    completed: bool
+    lap_time: float             # s from mission start to the last waypoint (nan if not done)
+    arrivals: list              # s from mission start, one per reached waypoint
+    max_cross_track: float      # m, largest distance from the straight-line route
+    rms_cross_track: float      # m
+
+
+def _distance_to_polyline(p, pts):
+    """Distance from each row of p to the polyline through pts."""
+    best = np.full(len(p), np.inf)
+    for a, b in zip(pts[:-1], pts[1:], strict=True):
+        ab = b - a
+        L2 = ab @ ab
+        u = np.clip(((p - a) @ ab) / L2, 0, 1) if L2 > 0 else np.zeros(len(p))
+        best = np.minimum(best, np.linalg.norm(p - (a + u[:, None] * ab), axis=1))
+    return best
+
+
+def mission_metrics(log) -> MissionResult:
+    t, idx, pos, wps = log["t"], log["wp_idx"], log["pos"], log["waypoints"]
+    active = np.flatnonzero(idx >= 0)
+    if len(active) == 0 or len(wps) == 0:
+        return MissionResult(False, np.nan, [], np.nan, np.nan)
+    i0 = active[0]
+    t0 = t[i0]
+    arrivals = []
+    for k in range(len(wps)):
+        hit = np.flatnonzero(idx[i0:] > k)
+        if len(hit) == 0:
+            break
+        arrivals.append(float(t[i0 + hit[0]] - t0))
+    completed = len(arrivals) == len(wps)
+    i_end = i0 + (np.flatnonzero(idx[i0:] >= len(wps))[0] if completed else len(idx[i0:]) - 1)
+    route = np.vstack([pos[i0], wps])                # the vehicle starts the route from here
+    xt = _distance_to_polyline(pos[i0:i_end + 1], route)
+    return MissionResult(completed, arrivals[-1] if completed else np.nan, arrivals,
+                         float(xt.max()), float(np.sqrt(np.mean(xt**2))))
+
+
 def position_hold(t, pos, pos_sp, t0, t1) -> HoldResult:
     m = (t >= t0) & (t < t1)
     err = np.linalg.norm(pos[m] - pos_sp[m], axis=1)
@@ -79,6 +120,9 @@ def evaluate(scenario, log) -> dict:
     t = log["t"]
     results = {}
     for c in scenario.checks:
+        if not hasattr(c, "t0"):                     # MissionCheck
+            results[c.name] = mission_metrics(log)
+            continue
         if not hasattr(c, "signal"):                 # HoldCheck
             results[c.name] = position_hold(t, log["pos"], log["pos_sp"], c.t0, c.t1)
             continue
@@ -105,7 +149,17 @@ def _pct(x):
 def format_report(results: dict) -> str:
     steps = {n: r for n, r in results.items() if isinstance(r, StepResult)}
     holds = {n: r for n, r in results.items() if isinstance(r, HoldResult)}
+    missions = {n: r for n, r in results.items() if isinstance(r, MissionResult)}
     out = []
+    if missions:
+        lines = ["| Mission | Completed | Lap time | Arrivals (s) | Max cross-track "
+                 "| RMS cross-track |", "|---|---|---|---|---|---|"]
+        for name, r in missions.items():
+            arr = ", ".join(f"{a:.1f}" for a in r.arrivals) or "—"
+            lap = "—" if np.isnan(r.lap_time) else f"{r.lap_time:.2f} s"
+            lines.append(f"| {name} | {'yes' if r.completed else 'no'} | {lap} | {arr} "
+                         f"| {r.max_cross_track * 100:.1f} cm | {r.rms_cross_track * 100:.1f} cm |")
+        out.append("\n".join(lines))
     if steps:
         out.append(_step_table(steps))
     if holds:
@@ -134,6 +188,18 @@ def format_comparison(base: dict[str, StepResult], other: dict[str, StepResult],
     lines = [f"| Check | Metric | {a} | {b} | Δ |", "|---|---|---|---|---|"]
     for name in base:
         r0, r1 = base[name], other[name]
+        if isinstance(r0, MissionResult):
+            rows = [("Lap time", r0.lap_time, r1.lap_time, "s", 2),
+                    ("Max cross-track", r0.max_cross_track * 100, r1.max_cross_track * 100,
+                     "cm", 1),
+                    ("RMS cross-track", r0.rms_cross_track * 100, r1.rms_cross_track * 100,
+                     "cm", 1)]
+            for i, (metric, v0, v1, unit, nd) in enumerate(rows):
+                def g(v, nd=nd, unit=unit):
+                    return "—" if np.isnan(v) else f"{v:.{nd}f} {unit}"
+                d = "—" if np.isnan(v1 - v0) else f"{v1 - v0:+.{nd}f}"
+                lines.append(f"| {name if i == 0 else ''} | {metric} | {g(v0)} | {g(v1)} | {d} |")
+            continue
         if isinstance(r0, HoldResult):
             rows = [("Max error", r0.max_error * 100, r1.max_error * 100, "cm", 1),
                     ("RMS error", r0.rms_error * 100, r1.rms_error * 100, "cm", 1),

@@ -52,8 +52,18 @@ class PositionGains:
 
 
 @dataclass(frozen=True)
+class GuidanceParams:
+    """Waypoint following (MISSION mode)."""
+
+    cruise_speed: float = 1.5               # m/s, speed of the moving setpoint
+    max_accel: float = 2.0                  # m/s^2, setpoint speeds up / brakes with this
+    acceptance_radius: float = 0.2          # m, waypoint counts as reached inside this
+
+
+@dataclass(frozen=True)
 class Gains:
     rate: RateGains = field(default_factory=RateGains)
     attitude: AttitudeGains = field(default_factory=AttitudeGains)
     altitude: AltitudeGains = field(default_factory=AltitudeGains)
     position: PositionGains = field(default_factory=PositionGains)
+    guidance: GuidanceParams = field(default_factory=GuidanceParams)

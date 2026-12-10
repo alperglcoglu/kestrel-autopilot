@@ -12,7 +12,7 @@ def test_viewer_export(tmp_path):
     log = simulate.run(scenario)
     data = export_viewer.log_to_viewer_data(log)
     assert data["cols"].split()[:4] == ["t", "x", "y", "z"]
-    assert all(len(r) == 18 for r in data["rows"])
+    assert all(len(r) == 22 for r in data["rows"])
     assert data["rows"][1][0] - data["rows"][0][0] == 0.02          # 50 Hz
     assert data["f_max"] == 6.0
 

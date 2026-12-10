@@ -51,6 +51,7 @@ class SensorData:
 class Mode(IntEnum):
     ATTITUDE = 0    # pilot-like: roll, pitch, yaw angles + altitude
     POSITION = 1    # x, y, z position + yaw
+    MISSION = 2     # fly the uploaded waypoint list; the setpoint only supplies yaw
 
 
 @dataclass
@@ -59,6 +60,7 @@ class Setpoint:
 
     ATTITUDE mode uses attitude (roll, pitch, yaw) and position[2] as the altitude.
     POSITION mode uses position (x, y, z) and attitude[2] as the yaw.
+    MISSION mode uses only attitude[2] (yaw); positions come from the mission.
     """
 
     mode: int = Mode.ATTITUDE

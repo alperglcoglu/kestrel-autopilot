@@ -45,6 +45,8 @@ class Knob:
 
 RP, YAW, XY = (0, 1), (2,), (0, 1)
 KNOBS = [
+    Knob("cruise (m/s)", "guidance.cruise_speed", 0.2, 4),
+    Knob("accel (m/s²)", "guidance.max_accel", 0.2, 10),
     Knob("pos kp  xy", "position.pos_kp", 0, 4, XY),
     Knob("vel kp  xy", "position.vel_kp", 0, 10, XY),
     Knob("vel ki  xy", "position.vel_ki", 0, 3, XY),
@@ -90,7 +92,7 @@ class Tuner:
         self._build_plots()
 
         self.sliders = []
-        top, h = 0.94, 0.036
+        top, h = 0.95, 0.034
         for i, k in enumerate(KNOBS):
             sax = fig.add_axes((0.74, top - i * h, 0.18, 0.025))
             s = Slider(sax, k.label, k.vmin, k.vmax, valinit=k.get(self.cfg),
@@ -212,6 +214,13 @@ class Tuner:
         holds = []
         for name, r in results.items():
             b = self.base_results[name]
+            if isinstance(r, metrics.MissionResult):
+                def s(x):
+                    return "  —  " if np.isnan(x) else f"{x:5.2f}"
+                holds.append(f"{name[:12]:12s} lap s  {s(b.lap_time)} {s(r.lap_time)}   "
+                             f"max xtrack cm {b.max_cross_track * 100:5.1f} "
+                             f"{r.max_cross_track * 100:5.1f}")
+                continue
             if isinstance(r, metrics.HoldResult):
                 holds.append(f"{name[:12]:12s} max err cm  {b.max_error * 100:5.1f} "
                              f"{r.max_error * 100:5.1f}   final {b.final_error * 100:5.2f} "

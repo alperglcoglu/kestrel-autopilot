@@ -48,3 +48,9 @@ def test_slider_change_reruns():
     tuner._reset(None)
     tuner.rerun()
     assert np.allclose(tuner.l_z.get_ydata(), z_before)
+
+
+def test_tuner_with_mission():
+    from kestrel.scenarios import SCENARIOS
+    tuner = Tuner(SCENARIOS["square_route"], Figure())
+    assert "lap s" in tuner.metrics_text.get_text()

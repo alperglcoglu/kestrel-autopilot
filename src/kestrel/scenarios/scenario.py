@@ -64,6 +64,13 @@ class HoldCheck:
 
 
 @dataclass(frozen=True)
+class MissionCheck:
+    """Waypoint mission: lap time, arrival times and cross-track error from the route."""
+
+    name: str
+
+
+@dataclass(frozen=True)
 class Scenario:
     name: str
     description: str
@@ -72,6 +79,7 @@ class Scenario:
     disturbances: tuple = ()
     checks: tuple[StepCheck, ...] = ()
     initial: Setpoint = field(default_factory=Setpoint)
+    mission: tuple[tuple[float, float, float], ...] = ()     # waypoints uploaded to the FC
 
     def __post_init__(self):
         times = [c.t for c in self.profile]
@@ -98,8 +106,8 @@ class Scenario:
 
     @property
     def uses_position_mode(self) -> bool:
-        return self.initial.mode == Mode.POSITION or any(
-            c.mode == Mode.POSITION for c in self.profile)
+        modes = {self.initial.mode} | {c.mode for c in self.profile}
+        return bool(modes & {Mode.POSITION, Mode.MISSION})
 
     def events(self):
         """[(t, label)] for the viewer timeline: setpoint changes and disturbances."""

@@ -14,6 +14,7 @@ from kestrel.fc.control import (
 )
 from kestrel.fc.estimator import IdealEstimator
 from kestrel.fc.gains import Gains
+from kestrel.fc.guidance import WaypointFollower
 from kestrel.fc.interfaces import FCConfig, Mode, MotorCommand, SensorData, Setpoint
 from kestrel.fc.mixer import Mixer
 from kestrel.rotations import euler_to_q
@@ -28,6 +29,8 @@ class FlightController:
         self.att_ctrl = AttitudeController(gains.attitude)
         self.alt_ctrl = AltitudeController(cfg, gains.altitude)
         self.pos_ctrl = PositionController(cfg, gains.position)
+        self.guidance = WaypointFollower(gains.guidance)
+        self.prev_mode = Mode.ATTITUDE
         self.mixer = Mixer(cfg)
         self.tick = 0
         # Internal setpoints, kept as fields so they can be logged.
@@ -42,6 +45,11 @@ class FlightController:
         self.att_ctrl.set_gains(gains.attitude)
         self.alt_ctrl.set_gains(gains.altitude)
         self.pos_ctrl.set_gains(gains.position)
+        self.guidance.set_params(gains.guidance)
+
+    def load_mission(self, waypoints) -> None:
+        """Upload a waypoint list (as a ground station would before take-off)."""
+        self.guidance.load(waypoints)
 
     def set_mass(self, mass: float) -> None:
         """The vehicle mass the FC believes in (used for the hover thrust)."""
@@ -56,7 +64,14 @@ class FlightController:
 
         if self.tick % self.outer_div == 0:
             dt_outer = dt * self.outer_div
-            if sp.mode == Mode.POSITION:
+            if sp.mode == Mode.MISSION:
+                if self.prev_mode != Mode.MISSION:
+                    self.guidance.start(est.position)
+                pos_sp, vel_ff, acc_ff = self.guidance.update(dt_outer, est.position)
+                self.thrust_sp, q_sp = self.pos_ctrl.update(
+                    dt_outer, pos_sp, sp.attitude[2],
+                    est.position, est.velocity, est.attitude, vel_ff, acc_ff)
+            elif sp.mode == Mode.POSITION:
                 self.thrust_sp, q_sp = self.pos_ctrl.update(
                     dt_outer, sp.position, sp.attitude[2],
                     est.position, est.velocity, est.attitude)
@@ -65,6 +80,7 @@ class FlightController:
                                                       est.attitude)
                 q_sp = euler_to_q(*sp.attitude)
             self.rate_sp = self.att_ctrl.update(dt_outer, q_sp, est.attitude)
+            self.prev_mode = sp.mode
 
         torque = self.rate_ctrl.update(dt, self.rate_sp, est.rate)
         self.cmd.thrust[:] = self.mixer.mix(self.thrust_sp, torque)

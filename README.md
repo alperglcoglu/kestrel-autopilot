@@ -18,8 +18,8 @@ to C and run on an STM32 (first hardware-in-the-loop, then a small brushed drone
                  SensorData │                          │ MotorCommand (N per motor)
             ┌───────────────▼──────────────────────────┴──────────────┐
             │  kestrel.fc (flight controller, future C / STM32 code)   │
-            │  estimator -> position | altitude -> attitude -> rate    │
-            │  -> mixer                                                │
+            │  estimator -> guidance -> position | altitude            │
+            │  -> attitude -> rate -> mixer                            │
             └──────────────────────────▲──────────────────────────────┘
                                        │ Setpoint
                               kestrel.scenarios
@@ -36,7 +36,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run kestrel run --scenario basic_steps      # also: hover_hold, position_steps
+uv run kestrel run --scenario basic_steps      # also: hover_hold, position_steps, square_route
 ```
 
 This prints a step-response report (rise, overshoot, settling, RMS error) and
@@ -44,7 +44,8 @@ writes to `out/`:
 
 * `basic_steps.png`: position, attitude, body rates and motor forces over time,
 * `basic_steps_log.json`: the 50 Hz flight log,
-* `viewer.html`: a self-contained 3D replay (three.js); open it in a browser.
+* `viewer.html`: a self-contained 3D replay (three.js); open it in a browser,
+* `<scenario>_xy.png`: top view of the route (mission scenarios).
 
 Tuning experiments, without editing code:
 
@@ -122,8 +123,15 @@ torque kick at 9 s. No position loop, so the vehicle drifts.
 | Torque kick, 0.15 N m for 0.1 s | 2.7 cm | 0.20 cm |
 | Gust, 2 N sideways for 0.5 s | 22.7 cm | 0.75 cm |
 
-Metric definitions: [docs/02-scenarios-and-metrics.md](docs/02-scenarios-and-metrics.md).
-Position control: [docs/03-position-control.md](docs/03-position-control.md).
+`square_route` (MISSION mode): 2 m square at 1.5 m altitude, 1.5 m/s cruise.
+
+| Lap time | Max cross-track | RMS cross-track | Final hold error |
+|---|---|---|---|
+| 8.32 s | 6.8 cm | 3.3 cm | 0.2 cm |
+
+Write-ups: [metrics](docs/02-scenarios-and-metrics.md),
+[position control](docs/03-position-control.md),
+[waypoint following](docs/04-waypoint-following.md).
 
 ## Roadmap
 
@@ -132,12 +140,13 @@ Position control: [docs/03-position-control.md](docs/03-position-control.md).
 - [x] 1. Refactor into `sim` / `fc` architecture with a regression test
 - [x] 2. Scenario structure and automatic metric report
 - [x] 3. Position control (position P -> velocity PID -> attitude + thrust)
-- [ ] 4. Waypoint following, waypoints and setpoint drawn in the viewer
+- [x] 4. Waypoint following, waypoints and setpoint drawn in the viewer
 - [ ] 5. Sensor models: IMU, barometer, GPS, magnetometer
 - [ ] 6. Estimation: complementary filter -> Mahony -> EKF
 - [ ] 7. Wind and parameter uncertainty
 - [ ] 8. Robustness: Monte Carlo runs
 - [ ] 9. Mixer saturation handling (yaw de-prioritisation / airmode-like)
+- [ ] Optional, any time after step 4: live mode (real-time sim in the browser, fly with keyboard / gamepad, tune while flying)
 
 **Phase 2: upper layers**
 

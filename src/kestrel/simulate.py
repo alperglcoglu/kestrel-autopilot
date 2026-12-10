@@ -20,8 +20,8 @@ from kestrel.sim.params import VehicleParams
 from kestrel.sim.sensors import IdealSensors
 from kestrel.tools.overrides import ParamChange, RunConfig, with_value
 
-LOG_KEYS = ["t", "pos", "pos_sp", "z_sp", "vel", "vel_sp", "q", "eul", "eul_sp", "w", "w_sp",
-            "f"]
+LOG_KEYS = ["t", "pos", "pos_sp", "z_sp", "vel", "vel_sp", "wp_idx", "q", "eul", "eul_sp", "w",
+            "w_sp", "f"]
 
 
 def fc_config_from(params: VehicleParams, env: Environment, mass: float) -> FCConfig:
@@ -58,6 +58,8 @@ def run(scenario: Scenario, config: RunConfig | None = None,
     nominal = replace(VehicleParams(), inertia=cfg.vehicle.inertia)
     fc = FlightController(fc_config_from(nominal, env, cfg.fc_mass), gains=cfg.gains,
                           outer_div=cfg.fc_outer_div)
+    if scenario.mission:
+        fc.load_mission(scenario.mission)
     pending = sorted(changes, key=lambda c: c.t)
 
     log = {k: [] for k in LOG_KEYS}
@@ -74,13 +76,19 @@ def run(scenario: Scenario, config: RunConfig | None = None,
 
         log["t"].append(t)
         log["pos"].append(quad.pos.copy())
-        pos_mode = sp.mode == Mode.POSITION
-        # x, y setpoints only exist in POSITION mode
-        log["pos_sp"].append(sp.position if pos_mode else np.array([np.nan, np.nan,
-                                                                    sp.altitude]))
-        log["z_sp"].append(sp.altitude)
+        # x, y setpoints only exist in POSITION / MISSION mode
+        if sp.mode == Mode.MISSION:
+            pos_sp = fc.guidance.carrot.copy()
+        elif sp.mode == Mode.POSITION:
+            pos_sp = sp.position
+        else:
+            pos_sp = np.array([np.nan, np.nan, sp.altitude])
+        pos_mode = sp.mode != Mode.ATTITUDE
+        log["pos_sp"].append(pos_sp)
+        log["z_sp"].append(pos_sp[2])
         log["vel"].append(quad.vel.copy())
         log["vel_sp"].append(fc.pos_ctrl.vel_sp.copy() if pos_mode else np.full(3, np.nan))
+        log["wp_idx"].append(fc.guidance.index if sp.mode == Mode.MISSION else -1)
         log["q"].append(quad.q.copy())
         log["eul"].append(q_to_euler(quad.q))
         log["eul_sp"].append(sp.attitude)
@@ -90,4 +98,6 @@ def run(scenario: Scenario, config: RunConfig | None = None,
 
     out = {k: np.array(v) for k, v in log.items()}
     out["f_max"] = cfg.vehicle.f_max
+    out["waypoints"] = np.array(scenario.mission, dtype=float).reshape(-1, 3)
+    out["acceptance_radius"] = cfg.gains.guidance.acceptance_radius
     return out

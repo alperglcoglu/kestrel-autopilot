@@ -50,6 +50,9 @@ def cmd_run(args):
     stem = out / scenario.name
     png = plots.plot_overview(log, f"{stem}.png", title=f"Kestrel: {scenario.name}",
                               markers=scenario.disturbance_times(), changes=change_marks)
+    if scenario.mission:
+        route = plots.plot_route(log, f"{stem}_xy.png", title=f"Kestrel: {scenario.name}")
+        print(f"Route:  {route}")
     data = export_viewer.log_to_viewer_data(log)
     js = export_viewer.write_json(data, f"{stem}_log.json")
     events = sorted(scenario.events() + [(t, f"Set {lbl}") for t, lbl in change_marks])

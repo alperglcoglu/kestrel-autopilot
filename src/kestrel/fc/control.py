@@ -143,9 +143,11 @@ class PositionController:
     def set_mass(self, mass: float):
         self.mass = mass
 
-    def update(self, dt, pos_sp, yaw_sp, pos, vel, q):
-        # 1) position error -> velocity setpoint, with speed limits
+    def update(self, dt, pos_sp, yaw_sp, pos, vel, q, vel_ff=None, acc_ff=None):
+        # 1) position error -> velocity setpoint (+ feed-forward), with speed limits
         v = self.pos_kp * (pos_sp - pos)
+        if vel_ff is not None:
+            v = v + vel_ff
         speed_xy = np.hypot(v[0], v[1])
         if speed_xy > self.max_vel_xy:
             v[:2] *= self.max_vel_xy / speed_xy
@@ -154,6 +156,8 @@ class PositionController:
 
         # 2) velocity error -> acceleration setpoint
         a = self.vel_pid.update(dt, self.vel_sp, vel)
+        if acc_ff is not None:
+            a = a + acc_ff
 
         # 3) limits: keep some thrust (no free fall), and bound the tilt
         a[2] = max(a[2], -0.7 * self.g)

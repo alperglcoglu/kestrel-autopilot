@@ -55,3 +55,35 @@ def plot_overview(log, fname, title="Quadrotor: altitude + attitude + rate contr
     fig.tight_layout()
     fig.savefig(fname, dpi=120)
     return fname
+
+
+def plot_route(log, fname, title="Route (top view)"):
+    """Top view of a mission: waypoints, acceptance circles, setpoint and flown path."""
+    fig = Figure(figsize=(7, 7))
+    ax = fig.subplots()
+    wps, r = log["waypoints"], float(log["acceptance_radius"])
+    active = log["wp_idx"] >= 0
+    start = log["pos"][active][0] if active.any() else np.zeros(3)
+    route = np.vstack([start, wps])
+    ax.plot(route[:, 0], route[:, 1], color="0.5", ls=":", lw=1, label="route")
+    ax.plot(log["pos_sp"][active, 0], log["pos_sp"][active, 1], "C1--", lw=1,
+            label="setpoint (carrot)")
+    ax.plot(log["pos"][:, 0], log["pos"][:, 1], "C0", lw=1.5, label="vehicle")
+    for i, (x, y, _) in enumerate(wps):
+        ax.add_patch(matplotlib_circle((x, y), r))
+        ax.annotate(f"WP{i + 1}", (x, y), xytext=(6, 6), textcoords="offset points")
+    ax.plot(wps[:, 0], wps[:, 1], "ko", ms=4)
+    ax.set_aspect("equal")
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("y (m)")
+    ax.grid(alpha=0.3)
+    ax.legend(loc="center", fontsize=9)
+    ax.set_title(title)
+    fig.tight_layout()
+    fig.savefig(fname, dpi=120)
+    return fname
+
+
+def matplotlib_circle(center, radius):
+    from matplotlib.patches import Circle
+    return Circle(center, radius, fill=False, ls="--", color="0.4", lw=0.8)
