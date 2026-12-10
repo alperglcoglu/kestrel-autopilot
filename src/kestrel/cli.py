@@ -13,7 +13,9 @@
 """
 
 import argparse
+import shutil
 import sys
+import time
 from pathlib import Path
 
 from kestrel import jobs
@@ -168,18 +170,39 @@ def cmd_lab(args):
 
     makers = {"mine": mine, "ref": lambda: RefAltitudeController(**known)}
     names = ["mine", "ref"] if args.fc == "both" else [args.fc]
-    logs = {}
+    logs, labels = {}, {}
     for name in names:
-        logs[name] = altitude.run(makers[name](), noise=args.noise)
-        print(f"\n{'your controller' if name == 'mine' else 'reference controller'}"
-              f"{' (noisy measurements)' if args.noise else ''}:")
-        print(altitude.format_grade(altitude.grade(logs[name])))
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    fname = out / "lab_altitude.png"
-    altitude.plot(logs, fname)
-    print(f"\nplot: {fname}")
+        controller = makers[name]()
+        settings = altitude.describe(controller)
+        logs[name] = altitude.run(controller, noise=args.noise)
+        checks = altitude.grade(logs[name])
+        score = f"{sum(c.passed for c in checks)}/{len(checks)}"
+        who = "yours" if name == "mine" else "reference"
+        labels[name] = f"{who}: {settings}  ({score} checks)"
+        print(f"\n{who} ({settings}){' with noisy measurements' if args.noise else ''}:")
+        print(altitude.format_grade(checks))
+
+    # Always the same folder, wherever the command is run from.
+    out = Path(args.out) if args.out else _project_root() / "out" / "lab"
+    history = out / "history"
+    history.mkdir(parents=True, exist_ok=True)
+    now = time.localtime()
+    subtitle = time.strftime("%Y-%m-%d %H:%M:%S", now) + ("   noisy measurements"
+                                                          if args.noise else "")
+    latest = out / "altitude.png"
+    copy = history / time.strftime("altitude_%Y%m%d-%H%M%S.png", now)
+    altitude.plot(logs, latest, labels, subtitle)
+    shutil.copyfile(latest, copy)
+    for old in sorted(history.glob("altitude_*.png"))[:-30]:      # keep the last 30
+        old.unlink()
+    print(f"\nplot:   {latest.resolve()}\ncopy:   {copy.resolve()}")
     return 0
+
+
+def _project_root() -> Path:
+    """The folder with pyproject.toml (the repository), else the current folder."""
+    here = Path(__file__).resolve().parents[2]
+    return here if (here / "pyproject.toml").exists() else Path.cwd()
 
 
 def main(argv=None):
@@ -233,7 +256,7 @@ def main(argv=None):
     p_lab.add_argument("--fc", choices=["mine", "ref", "both"], default="mine",
                        help="whose controller flies: yours (default), the reference, or both")
     p_lab.add_argument("--noise", action="store_true", help="noisy altitude and velocity")
-    p_lab.add_argument("--out", default="out", help="output directory (default: out)")
+    p_lab.add_argument("--out", help="output directory (default: out/lab in the project folder)")
     p_lab.set_defaults(func=cmd_lab)
 
     p_list = sub.add_parser("list", help="list scenarios and tunable parameters")

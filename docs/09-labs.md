@@ -12,7 +12,9 @@ uv run kestrel lab altitude --noise      # noisy altitude and velocity
 ```
 
 Each run prints pass/fail checks with a hint for every failure and writes
-`out/lab_altitude.png`. The reference solutions are in `kestrel/lab/reference.py`.
+`out/lab/altitude.png` in the project folder, wherever the command is run from,
+plus a time-stamped copy in `out/lab/history/` (the last 30 are kept). The legend
+shows each controller's own numeric fields (e.g. `kp=20, kd=5`) and its score. The reference solutions are in `kestrel/lab/reference.py`.
 
 ## Lab 1: altitude only
 

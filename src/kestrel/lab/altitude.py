@@ -156,15 +156,29 @@ def format_grade(checks: list[Check]) -> str:
     return "\n".join(lines)
 
 
-def plot(logs: dict[str, dict], fname) -> None:
+KNOWN_FIELDS = ("mass", "g", "max_thrust")
+
+
+def describe(controller) -> str:
+    """The controller's own numeric settings, e.g. "kp=20, kd=5" (call before flying)."""
+    items = [f"{k}={v:g}" for k, v in vars(controller).items()
+             if k not in KNOWN_FIELDS and isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return ", ".join(items) or "no settings"
+
+
+def plot(logs: dict[str, dict], fname, labels: dict[str, str] | None = None,
+         subtitle: str = "") -> None:
+    """``labels`` maps a run name to its legend text (e.g. its gains and score)."""
     from matplotlib.figure import Figure
 
+    labels = labels or {}
     fig = Figure(figsize=(10, 7), layout="constrained")
     ax1, ax2 = fig.subplots(2, 1, sharex=True)
     first = next(iter(logs.values()))
     ax1.plot(first["t"], first["target"], "k--", lw=1, label="target")
     for name, log in logs.items():
-        ax1.plot(log["t"], log["z"], label=f"altitude ({name})")
+        label = labels.get(name, name)
+        ax1.plot(log["t"], log["z"], label=label)
         ax2.plot(log["t"], log["thrust_cmd"], lw=0.8, label=f"thrust command ({name})")
     v = VehicleParams()
     ax2.axhline(v.mass * G, color="grey", lw=0.8, ls=":", label="hover thrust (no payload)")
@@ -173,9 +187,10 @@ def plot(logs: dict[str, dict], fname) -> None:
     for ax in (ax1, ax2):
         ax.axvline(PAYLOAD_T, color="tab:red", lw=0.8, alpha=0.6)
         ax.grid(alpha=0.3)
-        ax.legend(loc="upper right", fontsize=8)
+        ax.legend(loc="upper left", fontsize=8)
     ax1.set_ylabel("altitude (m)")
-    ax1.set_title("Lab 1: altitude only  (red line = 0.3 kg payload hooked on)")
+    fig.suptitle("Lab 1: altitude only  (red line = 0.3 kg payload hooked on)"
+                 + (f"\n{subtitle}" if subtitle else ""), fontsize=11)
     ax2.set_ylabel("thrust (N)")
     ax2.set_ylim(-1, 4 * v.f_max + 1)
     ax2.set_xlabel("time (s)")
