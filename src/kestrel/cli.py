@@ -1,8 +1,10 @@
 """Command line interface.
 
-    kestrel run --scenario basic_steps [--set rate.kp=20,20,8 ...] [--json]
+    kestrel run --scenario basic_steps [--set KEY=VALUE ...] [--at T:KEY=VALUE ...] [--json]
     kestrel compare --scenario basic_steps --set attitude.kp=8,8,2.8
     kestrel list
+
+--set applies from the start of the flight, --at at time T (seconds) in flight.
 """
 
 import argparse
@@ -11,40 +13,49 @@ import sys
 from pathlib import Path
 
 from kestrel import simulate
-from kestrel.fc.gains import Gains
 from kestrel.scenarios import SCENARIOS
 from kestrel.tools import export_viewer, metrics, plots
-from kestrel.tools.overrides import apply_overrides, gain_keys
+from kestrel.tools.overrides import RunConfig, all_keys, apply_overrides, parse_change
 
 
-def _gains(args) -> Gains:
-    return apply_overrides(Gains(), args.set or [])
+def _config(args):
+    cfg = apply_overrides(RunConfig(), args.set or [])
+    changes = tuple(parse_change(item, cfg) for item in (args.at or []))
+    return cfg, changes
+
+
+def _describe(args):
+    parts = list(args.set or []) + [f"at {c}" for c in (args.at or [])]
+    return ", ".join(parts)
 
 
 def cmd_run(args):
     scenario = SCENARIOS[args.scenario]
-    gains = _gains(args)
+    cfg, changes = _config(args)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    log = simulate.run(scenario, gains=gains)
+    log = simulate.run(scenario, cfg, changes)
     results = metrics.evaluate(scenario, log)
 
     print(f"Scenario: {scenario.name}: {scenario.description}")
-    if args.set:
-        print("Gain overrides: " + ", ".join(args.set))
+    if args.set or args.at:
+        print("Overrides: " + _describe(args))
     print()
     print(metrics.format_report(results))
     print()
 
+    change_marks = [(c.t, c.label) for c in changes]
     stem = out / scenario.name
-    png = plots.plot_overview(log, f"{stem}.png", markers=scenario.disturbance_times())
+    png = plots.plot_overview(log, f"{stem}.png", markers=scenario.disturbance_times(),
+                              changes=change_marks)
     data = export_viewer.log_to_viewer_data(log)
     js = export_viewer.write_json(data, f"{stem}_log.json")
-    html = export_viewer.write_viewer(data, out / "viewer.html", events=scenario.events())
+    events = sorted(scenario.events() + [(t, f"Set {lbl}") for t, lbl in change_marks])
+    html = export_viewer.write_viewer(data, out / "viewer.html", events=events)
     print(f"Plot:   {png}\nLog:    {js}\nViewer: {html}")
     if args.json:
-        report = {"scenario": scenario.name, "overrides": args.set or [],
+        report = {"scenario": scenario.name, "set": args.set or [], "at": args.at or [],
                   "checks": metrics.to_dict(results)}
         rep = Path(f"{stem}_report.json")
         rep.write_text(json.dumps(report, indent=2, ensure_ascii=False))
@@ -54,9 +65,10 @@ def cmd_run(args):
 
 def cmd_compare(args):
     scenario = SCENARIOS[args.scenario]
+    cfg, changes = _config(args)
     base = metrics.evaluate(scenario, simulate.run(scenario))
-    variant = metrics.evaluate(scenario, simulate.run(scenario, gains=_gains(args)))
-    print(f"Scenario: {scenario.name}\nVariant: {', '.join(args.set)}\n")
+    variant = metrics.evaluate(scenario, simulate.run(scenario, cfg, changes))
+    print(f"Scenario: {scenario.name}\nVariant: {_describe(args)}\n")
     print(metrics.format_comparison(base, variant, labels=("default", "variant")))
     return 0
 
@@ -65,8 +77,9 @@ def cmd_list(args):
     print("Scenarios:")
     for name, sc in SCENARIOS.items():
         print(f"  {name:14s} {sc.description}")
-    print("\nGains (override with --set key=value; vectors are roll,pitch,yaw):")
-    for key, value in gain_keys().items():
+    print("\nParameters (--set KEY=VALUE from the start, --at T:KEY=VALUE in flight).")
+    print("Vectors are roll,pitch,yaw. vehicle.* is the true vehicle; the FC is not told.")
+    for key, value in all_keys().items():
         print(f"  {key:28s} {value}")
     return 0
 
@@ -75,11 +88,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="kestrel", description="Kestrel quadrotor simulator")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def scenario_args(p, set_required=False):
+    def scenario_args(p):
         p.add_argument("--scenario", choices=sorted(SCENARIOS), default="basic_steps")
-        p.add_argument("--set", action="append", metavar="LOOP.FIELD=VALUE",
-                       required=set_required,
-                       help="override a gain, e.g. rate.kp=20,20,8 (repeatable)")
+        p.add_argument("--set", action="append", metavar="KEY=VALUE",
+                       help="override from the start, e.g. rate.kp=20,20,8 (repeatable)")
+        p.add_argument("--at", action="append", metavar="T:KEY=VALUE",
+                       help="change in flight at T seconds, e.g. 4.5:rate.kd=0 (repeatable)")
 
     p_run = sub.add_parser("run", help="run a scenario, print metrics, write plot and viewer")
     scenario_args(p_run)
@@ -87,14 +101,16 @@ def main(argv=None):
     p_run.add_argument("--json", action="store_true", help="also write a JSON metric report")
     p_run.set_defaults(func=cmd_run)
 
-    p_cmp = sub.add_parser("compare", help="run a scenario with default and overridden gains")
-    scenario_args(p_cmp, set_required=True)
+    p_cmp = sub.add_parser("compare", help="run a scenario with default and changed parameters")
+    scenario_args(p_cmp)
     p_cmp.set_defaults(func=cmd_compare)
 
-    p_list = sub.add_parser("list", help="list scenarios and tunable gains")
+    p_list = sub.add_parser("list", help="list scenarios and tunable parameters")
     p_list.set_defaults(func=cmd_list)
 
     args = parser.parse_args(argv)
+    if args.command == "compare" and not (args.set or args.at):
+        parser.error("compare needs at least one --set or --at")
     try:
         return args.func(args)
     except ValueError as e:

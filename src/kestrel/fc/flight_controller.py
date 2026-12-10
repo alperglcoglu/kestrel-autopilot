@@ -29,6 +29,20 @@ class FlightController:
         self.rate_sp = np.zeros(3)
         self.cmd = MotorCommand()
 
+    # --- runtime parameter changes (like a ground station editing parameters in flight)
+
+    def set_gains(self, gains: Gains) -> None:
+        self.rate_ctrl.set_gains(gains.rate)
+        self.att_ctrl.set_gains(gains.attitude)
+        self.alt_ctrl.set_gains(gains.altitude)
+
+    def set_mass(self, mass: float) -> None:
+        """The vehicle mass the FC believes in (used for the hover thrust)."""
+        self.alt_ctrl.mass = mass
+
+    def set_outer_div(self, outer_div: int) -> None:
+        self.outer_div = outer_div
+
     def update(self, dt: float, sensors: SensorData, sp: Setpoint) -> MotorCommand:
         est = self.estimator.update(dt, sensors)
 

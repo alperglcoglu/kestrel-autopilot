@@ -19,13 +19,22 @@ class PID:
     """
 
     def __init__(self, n, kp, ki, kd, i_lim):
-        self.kp = np.broadcast_to(np.asarray(kp, dtype=float), (n,)).copy()
-        self.ki = np.broadcast_to(np.asarray(ki, dtype=float), (n,)).copy()
-        self.kd = np.broadcast_to(np.asarray(kd, dtype=float), (n,)).copy()
-        self.i_lim = i_lim
+        self.kp = np.zeros(n)
+        self.ki = np.zeros(n)
+        self.kd = np.zeros(n)
+        self.i_lim = 0.0
         self.integ = np.zeros(n)
         self.prev_meas = np.zeros(n)
         self.initialized = False
+        self.set_gains(kp, ki, kd, i_lim)
+
+    def set_gains(self, kp, ki, kd, i_lim):
+        """Change gains in place (also in flight). The integrator state is kept as is,
+        so a change of ki makes the I term jump by (ki_new - ki_old) * integ."""
+        self.kp[:] = kp
+        self.ki[:] = ki
+        self.kd[:] = kd
+        self.i_lim = i_lim
 
     def update(self, dt, sp, meas):
         err = sp - meas
@@ -45,6 +54,9 @@ class RateController:
         self.inertia = cfg.inertia
         self.pid = PID(3, kp=gains.kp, ki=gains.ki, kd=gains.kd, i_lim=gains.i_limit)
 
+    def set_gains(self, gains: RateGains):
+        self.pid.set_gains(gains.kp, gains.ki, gains.kd, gains.i_limit)
+
     def update(self, dt, rate_sp, rate):
         ang_acc = self.pid.update(dt, rate_sp, rate)
         return self.inertia @ ang_acc
@@ -54,8 +66,13 @@ class AttitudeController:
     """P control on the quaternion error -> body rate setpoint."""
 
     def __init__(self, gains: AttitudeGains):
-        self.kp = np.array(gains.kp)
-        self.rate_lim = np.radians(gains.rate_limit_dps)
+        self.kp = np.zeros(3)
+        self.rate_lim = np.zeros(3)
+        self.set_gains(gains)
+
+    def set_gains(self, gains: AttitudeGains):
+        self.kp[:] = gains.kp
+        self.rate_lim[:] = np.radians(gains.rate_limit_dps)
 
     def update(self, dt, q_sp, q):
         q_err = q_mul(q_conj(q), q_sp)       # error expressed in the body frame
@@ -75,6 +92,9 @@ class AltitudeController:
         self.pid = PID(1, kp=gains.kp, ki=gains.ki, kd=gains.kd, i_lim=gains.i_limit)
         self._sp = np.zeros(1)
         self._meas = np.zeros(1)
+
+    def set_gains(self, gains: AltitudeGains):
+        self.pid.set_gains(gains.kp, gains.ki, gains.kd, gains.i_limit)
 
     def update(self, dt, z_sp, z, q):
         self._sp[0] = z_sp

@@ -67,3 +67,40 @@ used `t >= t0`. With one rule for all changes, the 250 Hz altitude loop now sees
 the take-off command one cycle (4 ms) earlier. The measured rise time drops from
 1204 ms to 1200 ms. Before, the measurement included 4 ms during which the setpoint
 had not changed yet. The angle responses are unchanged.
+
+## Changing parameters in flight
+
+`--set KEY=VALUE` applies from the start; `--at T:KEY=VALUE` applies at time `T`
+during the flight, like editing a parameter from a ground station:
+
+```bash
+uv run kestrel run --at 4.5:rate.kd=0          # roll step with default kd, pitch step with kd = 0
+uv run kestrel run --set fc.outer_div=20       # outer loops at 50 Hz instead of 250 Hz
+uv run kestrel run --at 8:vehicle.mass=0.8     # drop a 0.2 kg payload; the FC is not told
+uv run kestrel list                            # every key and its default
+```
+
+Key groups:
+
+| Keys | What changes | Who knows |
+|---|---|---|
+| `rate.*`, `attitude.*`, `altitude.*` | controller gains | FC |
+| `fc.mass`, `fc.outer_div` | the FC's model of the vehicle, loop scheduling | FC |
+| `vehicle.*` | the true vehicle (mass, drag, motor lag, max thrust) | sim only |
+
+The difference between `fc.mass` and `vehicle.mass` is the difference between a
+wrong model and a changed world. Both produce a hover thrust error that only the
+altitude integrator can remove, and that takes a while with the default gains:
+
+| Case (1 m hover) | Peak | Back within 2 cm after |
+|---|---|---|
+| nominal take-off | 1.19 m | 9.3 s |
+| `--set fc.mass=1.2` | 1.50 m | 12.5 s |
+| `--at 5:vehicle.mass=0.8` (payload dropped) | 1.47 m | 11.9 s |
+| `--at 5:vehicle.mass=1.2` (payload added) | min 0.59 m | 11.3 s |
+
+Changing a gain in flight is not the same as starting with it. The PID keeps its
+integrator state, so changing `ki` makes the I term jump by `(ki_new − ki_old) · ∫e`.
+Real autopilots avoid this jump with "bumpless transfer"; here it is left visible on purpose.
+
+In-flight changes appear as green dashed lines in the plot and as marks on the viewer timeline.

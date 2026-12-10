@@ -4,10 +4,9 @@ import numpy as np
 import pytest
 
 from kestrel import simulate
-from kestrel.fc.gains import Gains
 from kestrel.scenarios import SCENARIOS, Scenario, SetpointChange
 from kestrel.sim.environment import TorquePulse
-from kestrel.tools.overrides import apply_overrides
+from kestrel.tools.overrides import RunConfig, apply_overrides
 
 
 def test_setpoints_hold_until_changed():
@@ -39,21 +38,24 @@ def test_torque_pulse_window():
 
 
 def test_overrides():
-    g = apply_overrides(Gains(), ["rate.kp=20,21,9", "altitude.kd=2.5", "attitude.kp=7"])
-    assert g.rate.kp == (20.0, 21.0, 9.0)
-    assert g.altitude.kd == 2.5
-    assert g.attitude.kp == (7.0, 7.0, 7.0)                       # one value -> all axes
-    assert Gains().rate.kp == (18.0, 18.0, 8.0)                   # default untouched
+    cfg = apply_overrides(RunConfig(), ["rate.kp=20,21,9", "altitude.kd=2.5", "attitude.kp=7",
+                                        "fc.mass=1.2", "fc.outer_div=20", "vehicle.mass=1.3"])
+    assert cfg.gains.rate.kp == (20.0, 21.0, 9.0)
+    assert cfg.gains.altitude.kd == 2.5
+    assert cfg.gains.attitude.kp == (7.0, 7.0, 7.0)               # one value -> all axes
+    assert (cfg.fc_mass, cfg.fc_outer_div, cfg.vehicle.mass) == (1.2, 20, 1.3)
+    assert RunConfig().gains.rate.kp == (18.0, 18.0, 8.0)         # default untouched
 
 
-@pytest.mark.parametrize("bad", ["rate.kx=1", "rate.kp=1,2", "altitude.kp=1,2", "rate.kp"])
+@pytest.mark.parametrize("bad", ["rate.kx=1", "rate.kp=1,2", "altitude.kp=1,2", "rate.kp",
+                                 "fc.outer_div=2.5", "fc.outer_div=0", "vehicle.inertia=1"])
 def test_bad_overrides_rejected(bad):
     with pytest.raises(ValueError):
-        apply_overrides(Gains(), [bad])
+        apply_overrides(RunConfig(), [bad])
 
 
 def test_gains_change_the_flight():
     sc = Scenario("short", "", 1.0, profile=(SetpointChange(0.0, altitude=1.0),))
     z_default = simulate.run(sc)["pos"][-1, 2]
-    z_soft = simulate.run(sc, gains=apply_overrides(Gains(), ["altitude.kp=1"]))["pos"][-1, 2]
+    z_soft = simulate.run(sc, apply_overrides(RunConfig(), ["altitude.kp=1"]))["pos"][-1, 2]
     assert z_soft < z_default

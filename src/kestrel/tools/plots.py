@@ -5,8 +5,12 @@ from matplotlib.figure import Figure
 
 
 def plot_overview(log, fname, title="Quadrotor: altitude + attitude + rate control",
-                  markers=()):
-    """Position, attitude, body rates and motor forces vs time. Red bands: disturbances."""
+                  markers=(), changes=()):
+    """Position, attitude, body rates and motor forces vs time.
+
+    markers: disturbance times (red bands). changes: [(t, label)] in-flight parameter
+    changes (green dashed lines, labelled on the top axis).
+    """
     t, deg = log["t"], np.degrees
     fig = Figure(figsize=(10, 11))
     ax = fig.subplots(4, 1, sharex=True)
@@ -40,6 +44,11 @@ def plot_overview(log, fname, title="Quadrotor: altitude + attitude + rate contr
         a.grid(alpha=0.3)
         for tm in markers:
             a.axvline(tm, color="r", alpha=0.25, lw=4)
+        for tm, _ in changes:
+            a.axvline(tm, color="g", ls="--", lw=1.2)
+    for tm, label in changes:
+        ax[0].annotate(label, (tm, 1.0), xycoords=("data", "axes fraction"),
+                       xytext=(3, -12), textcoords="offset points", color="g", fontsize=8)
     fig.suptitle(title + ("  (red band = disturbance)" if markers else ""))
     fig.tight_layout()
     fig.savefig(fname, dpi=120)

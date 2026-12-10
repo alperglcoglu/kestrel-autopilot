@@ -48,8 +48,10 @@ writes to `out/`:
 Tuning experiments, without editing code:
 
 ```bash
-uv run kestrel list                                  # scenarios and tunable gains
-uv run kestrel run --set rate.kp=20,20,8 --json      # override gains, also write a JSON report
+uv run kestrel list                                  # scenarios and tunable parameters
+uv run kestrel run --set rate.kp=20,20,8 --json      # override from the start, JSON report
+uv run kestrel run --at 4.5:rate.kd=0                # change a parameter in flight at t = 4.5 s
+uv run kestrel run --at 8:vehicle.mass=0.8           # drop a payload; the FC is not told
 uv run kestrel compare --set attitude.kp=8,8,2.8     # default vs variant, side by side
 ```
 
@@ -70,7 +72,7 @@ src/kestrel/
   sim/                 the world: dynamics, environment, sensors, vehicle params
   fc/                  flight controller: interfaces, gains, estimator, control, mixer, scheduler
   scenarios/           Scenario structure + scenarios (basic_steps)
-  tools/               metrics, gain overrides, plots, viewer export (+ viewer_template.html)
+  tools/               metrics, parameter overrides, plots, viewer export (+ viewer_template.html)
 tests/                 regression, architecture and export tests
 docs/                  one short write-up per step, references
 ```

@@ -55,6 +55,11 @@ class Quadrotor:
         self.f = np.zeros(4)                 # actual motor forces (N)
         self.acc = np.zeros(3)               # last world acceleration (m/s^2), for the IMU
 
+    def set_params(self, params: VehicleParams) -> None:
+        """Change the true vehicle in flight (e.g. a payload is dropped or picked up)."""
+        self.p = params
+        self.B = wrench_matrix(params)
+
     def step(self, f_cmd: np.ndarray, dt: float, t: float) -> None:
         """Advance the state by dt (explicit Euler) given commanded motor forces (N)."""
         p, g = self.p, self.env.gravity

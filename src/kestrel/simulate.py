@@ -2,13 +2,15 @@
 
 This is the only place that knows about both sides. Each base tick:
 
+    [apply due parameter changes]
     sensors.read(true state) -> SensorData -> fc.update() -> MotorCommand -> quad.step()
 """
+
+from dataclasses import replace
 
 import numpy as np
 
 from kestrel.fc.flight_controller import FlightController
-from kestrel.fc.gains import Gains
 from kestrel.fc.interfaces import FCConfig
 from kestrel.rotations import q_to_euler
 from kestrel.scenarios.scenario import Scenario
@@ -16,28 +18,55 @@ from kestrel.sim.dynamics import Quadrotor
 from kestrel.sim.environment import Environment
 from kestrel.sim.params import VehicleParams
 from kestrel.sim.sensors import IdealSensors
+from kestrel.tools.overrides import ParamChange, RunConfig, with_value
 
 LOG_KEYS = ["t", "pos", "z_sp", "q", "eul", "eul_sp", "w", "w_sp", "f"]
 
 
-def fc_config_from(params: VehicleParams, env: Environment) -> FCConfig:
-    """An FC that knows the vehicle exactly (no model mismatch yet)."""
-    return FCConfig(mass=params.mass, inertia=params.inertia.copy(),
+def fc_config_from(params: VehicleParams, env: Environment, mass: float) -> FCConfig:
+    """The FC's model of the vehicle: geometry from params, mass as the FC believes it."""
+    return FCConfig(mass=mass, inertia=params.inertia.copy(),
                     arm_length=params.arm_length, yaw_moment_coeff=params.yaw_moment_coeff,
                     f_max=params.f_max, gravity=env.gravity)
 
 
-def run(scenario: Scenario, gains: Gains | None = None, dt=0.001, outer_div=4, params=None):
-    """Run a scenario and return the log as a dict of numpy arrays (one row per tick)."""
-    params = params or VehicleParams()
+def _push(key: str, cfg: RunConfig, quad: Quadrotor, fc: FlightController) -> None:
+    """Hand a changed parameter to whichever side owns it."""
+    group = key.split(".", 1)[0]
+    if group == "vehicle":
+        quad.set_params(cfg.vehicle)
+    elif key == "fc.mass":
+        fc.set_mass(cfg.fc_mass)
+    elif key == "fc.outer_div":
+        fc.set_outer_div(cfg.fc_outer_div)
+    else:
+        fc.set_gains(cfg.gains)
+
+
+def run(scenario: Scenario, config: RunConfig | None = None,
+        changes: tuple[ParamChange, ...] = (), dt=0.001):
+    """Run a scenario and return the log as a dict of numpy arrays (one row per tick).
+
+    ``config`` sets the starting values, ``changes`` are applied in flight at their time.
+    """
+    cfg = config or RunConfig()
     env = Environment(disturbances=list(scenario.disturbances))
-    quad = Quadrotor(params, env)
+    quad = Quadrotor(cfg.vehicle, env)
     sensors = IdealSensors()
-    fc = FlightController(fc_config_from(params, env), gains=gains, outer_div=outer_div)
+    # The FC's geometry model is the nominal vehicle, not the (possibly modified) true one.
+    nominal = replace(VehicleParams(), inertia=cfg.vehicle.inertia)
+    fc = FlightController(fc_config_from(nominal, env, cfg.fc_mass), gains=cfg.gains,
+                          outer_div=cfg.fc_outer_div)
+    pending = sorted(changes, key=lambda c: c.t)
 
     log = {k: [] for k in LOG_KEYS}
     for k in range(int(round(scenario.duration / dt))):
         t = k * dt
+        while pending and pending[0].t <= t + 1e-9:
+            c = pending.pop(0)
+            cfg = with_value(cfg, c.key, c.value)
+            _push(c.key, cfg, quad, fc)
+
         sp = scenario.setpoint(t)
         cmd = fc.update(dt, sensors.read(quad, t), sp)
         quad.step(cmd.thrust, dt, t)
@@ -53,5 +82,5 @@ def run(scenario: Scenario, gains: Gains | None = None, dt=0.001, outer_div=4, p
         log["f"].append(quad.f.copy())
 
     out = {k: np.array(v) for k, v in log.items()}
-    out["f_max"] = params.f_max
+    out["f_max"] = cfg.vehicle.f_max
     return out
