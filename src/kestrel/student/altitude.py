@@ -17,7 +17,14 @@ class AltitudeController:
         self.mass = mass
         self.g = g
         self.max_thrust = max_thrust
+
         # Keep your gains and your state (memory between calls) here, as fields.
+        self.kp = 4
+        self.ki = 2
+
+        self.integral = 0
+        self.kv = 4 
+        self.v_max = 1
 
     def update(self, dt: float, target: float, alt: float, vel: float) -> float:
         """Return the total thrust in newtons.
@@ -27,5 +34,21 @@ class AltitudeController:
         alt     measured altitude (m)
         vel     measured vertical velocity (m/s), positive = going up
         """
-        # Exercise 1: return a constant, e.g. 10.0, and look at the plot. Then 9.81.
-        return 0.0
+
+        # 1. position error
+        pos_err = target - alt
+
+        # 2. target velocity = kp * position error, clipped to [-v_max, +v_max]
+        target_vel = self.kp * pos_err
+        target_vel = min(max(target_vel, -self.v_max), self.v_max)
+
+        # 3. velocity error
+        vel_err = target_vel - vel
+       
+        # 4. integral += velocity error * dt
+        self.integral += vel_err * dt
+
+        # 5. T = m*g + kv * velocity error + ki * integral
+        T =(self.mass * self.g) + (self.kv * vel_err) + (self.ki * self.integral) 
+
+        return T
